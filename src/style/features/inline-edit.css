@@ -331,3 +331,13 @@
   bottom: 0;
   background: var(--background-primary);
 }
+
+.pocket-codex-selection-review del {
+  background: var(--background-modifier-error);
+  text-decoration: line-through;
+}
+
+.pocket-codex-selection-review ins {
+  background: var(--background-modifier-success);
+  text-decoration: underline;
+}

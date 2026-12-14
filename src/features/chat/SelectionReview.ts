@@ -1,5 +1,6 @@
 import { type App, type MarkdownView, Modal, Notice } from 'obsidian';
 
+import { fineDiff } from '../../../vendor/agent-change-review/fineDiff';
 import type { ChatState } from './state/ChatState';
 
 interface Snapshot {
@@ -131,12 +132,21 @@ export function renderReviewFields(
   contentEl.addClass('pocket-codex-selection-review');
   contentEl.createEl('small', { text: path });
   if (reason) contentEl.createEl('p', { text: reason });
-  contentEl.createEl('h4', { text: 'Original' });
-  contentEl.createDiv({ text: original });
+  contentEl.createEl('h4', { text: 'Changes' });
+  const preview = contentEl.createDiv();
   contentEl.createEl('h4', { text: 'Proposed replacement' });
   const input = contentEl.createEl('textarea');
   input.value = replacement;
   input.rows = 7;
+  const refresh = () => {
+    preview.textContent = '';
+    for (const part of fineDiff(original, input.value)) {
+      const tag = part.kind === 'insert' ? 'ins' : part.kind === 'delete' ? 'del' : 'span';
+      preview.createEl(tag, { text: part.text });
+    }
+  };
+  input.oninput = refresh;
+  refresh();
   return { input, ...renderReviewActions(contentEl) };
 }
 

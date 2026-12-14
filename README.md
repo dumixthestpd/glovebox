@@ -35,3 +35,9 @@ The host uses a persistent code directory under `~/.pocket-codex/workspaces/` pe
 ## Attribution
 
 Based on Pocket Codex (local source snapshot 7d621e82), derived from [Pocket Codex](https://github.com/kvarnelis/pocket-codex). See [MIT license](LICENSE). The host uses [Remodex transport components](daemon/vendor/remodex/README.md) under Apache-2.0. It retains the Pocket Codex pairing protocol. Remodex end-to-end encryption is not included.
+
+## Reviewing changes
+
+The Changes panel updates as you edit the proposed replacement. Strikethrough marks removals and underline marks additions. Large rewrites show the full old and new text. The same review works for selections and mobile note edits. Attachment review uses Obsidian's PDF.js loader and browser image previews. Other binary formats show metadata and a byte comparison on replacement.
+
+Glovebox bundles the [Agent Change Review diff routines](vendor/agent-change-review/README.md). No companion install is required on mobile. For a second review of Markdown changes arriving through sync on a desktop, optionally install [Agent Change Review](https://github.com/nkampel/agent-change-review) on that desktop. It stores plaintext note snapshots in its plugin directory. Check sync exclusions before enabling it. Reverting there changes the synced file and does not send feedback to Codex.
