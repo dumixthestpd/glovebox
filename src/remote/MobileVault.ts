@@ -1,6 +1,7 @@
 import { type App, MarkdownView, Modal, Notice, type TFile } from 'obsidian';
 
 import { InlineReview } from '../features/chat/InlineReview';
+import { showFeedback } from '../features/chat/ReviewControls';
 import { renderReviewActions, renderReviewFields } from '../features/chat/SelectionReview';
 import { ConfirmModal } from '../shared/modals/ConfirmModal';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
@@ -85,7 +86,9 @@ export class MobileVault {
         modal.setTitle('Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: 'Reject' }).onclick = () => modal.close();
-        actions.createEl('button', { text: 'Request changes' }).onclick = () => {
+        const request = actions.createEl('button', { text: 'Request changes' });
+        request.onclick = () => {
+          if (showFeedback(comment, request)) return;
           if (!comment.value.trim()) { comment.focus(); return; }
           feedback = comment.value.trim();
           modal.close();
@@ -240,7 +243,8 @@ export class MobileVault {
         throw new Error('Read this note first and supply the returned revision and replacement.');
       }
       const offset = uniqueRange(snapshot.text, before);
-      if ((view ? view.editor.getValue() : await vault.read(file)) !== snapshot.text) {
+      const editorText = (value: string) => value.replace(/\r\n/g, '\n');
+      if (view ? view.editor.getValue() !== editorText(snapshot.text) : await vault.read(file) !== snapshot.text) {
         throw new Error('Note changed. Read it again.');
       }
       if (generation !== this.generation || snapshot !== this.snapshot || this.modal) {
@@ -254,20 +258,22 @@ export class MobileVault {
           ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view) : undefined,
         render: content => renderReviewFields(content, target, before, after),
         apply: async (replacement, started) => {
-          const verify = (text: string) => {
-            if (generation !== this.generation || file.path !== target || vault.getFileByPath(target) !== file || text !== snapshot.text) {
+          const verify = (text: string, baseline = snapshot.text) => {
+            if (generation !== this.generation || file.path !== target || vault.getFileByPath(target) !== file || text !== baseline) {
               throw new Error('Changed file');
             }
           };
-          const expected = snapshot.text.slice(0, offset) + replacement + snapshot.text.slice(offset + before.length);
+          let expected = snapshot.text.slice(0, offset) + replacement + snapshot.text.slice(offset + before.length);
           const current = this.view(file);
           if (current) {
             verify(await vault.read(file));
             if (this.view(file) !== current) throw new Error('Editor changed');
             const editor = current.editor;
-            verify(editor.getValue());
+            verify(editor.getValue(), editorText(snapshot.text));
+            const start = editorText(snapshot.text.slice(0, offset)).length;
+            expected = editorText(expected);
             started();
-            editor.replaceRange(replacement, editor.offsetToPos(offset), editor.offsetToPos(offset + before.length));
+            editor.replaceRange(editorText(replacement), editor.offsetToPos(start), editor.offsetToPos(start + editorText(before).length));
             await current.save();
           } else {
             if (view) throw new Error('Editor closed');

@@ -19,21 +19,21 @@ export function mountWorkspaceButton(app: App, container: HTMLElement, selection
   idle: () => boolean) {
   const button = container.createEl('button', { cls: 'pocket-codex-host-choice', attr: { type: 'button' } });
   container.prepend(button);
-  selection.onChange = () => {
+  const unsubscribe = selection.subscribe(() => {
     const { workspacePath, contextPaths } = selection.value;
     const label = workspacePath?.split('/').pop() ?? 'Default';
     button.setText('Mac workspace  ·  ' + label + (contextPaths.length ? '  ·  ' + contextPaths.length + ' linked' : '') + '  ›');
     button.setAttribute('aria-label', 'Workspace settings · ' + (workspacePath || defaults));
-  };
-  selection.onChange();
+  });
   button.onclick = () => {
     if (!idle()) { new Notice('Finish the current turn before changing workspace.'); return; }
     const original = selection.value;
     new WorkspaceSettings(app, original, value => {
-      if (!idle() || original !== selection.value || !button.isConnected) throw new Error('Session changed. Reopen settings.');
+      if (!idle() || original !== selection.value || !button.isConnected) throw new Error('Workspace changed. Reopen settings.');
       selection.save(value);
     }).open();
   };
+  return unsubscribe;
 }
 
 export class WorkspaceSettings extends Modal {
@@ -67,7 +67,8 @@ export class WorkspaceSettings extends Modal {
   }
 
   private home() {
-    this.page('Workspace settings');
+    this.page('Workspace · ' + this.app.vault.getName());
+    this.contentEl.createEl('small', { text: 'All chats in this vault use these folders from their next turn.' });
     const root = this.draft.workspacePath;
     new Setting(this.contentEl).setName('Mac workspace').setDesc(root ?? defaults)
       .addButton(b => b.setButtonText('Choose').onClick(() => this.browse('work')));
@@ -86,7 +87,7 @@ export class WorkspaceSettings extends Modal {
       try {
         this.save(this.draft);
         this.close();
-        new Notice('Workspace saved for this session.');
+        new Notice('Workspace saved for all chats in this vault.');
       } catch (error) { new Notice(String(error)); }
     }, true);
     new Setting(this.contentEl).setName('MCP servers').setDesc('Shared Mac configuration · separate installation approval')

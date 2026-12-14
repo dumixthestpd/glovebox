@@ -61,7 +61,7 @@ export class InlineReview {
     await workspace.revealLeaf(leaf);
     if (this.closed) return;
     const view = leaf.view;
-    if (!(view instanceof MarkdownView) || view.file !== file || view.editor.getValue() !== this.text) {
+    if (!(view instanceof MarkdownView) || view.file !== file || view.editor.getValue() !== this.text.replace(/\r\n/g, '\n')) {
       throw new Error('Stale editor');
     }
     const cm = getEditorView(view.editor);
@@ -72,17 +72,39 @@ export class InlineReview {
     if (this.restore) workspace.rightSplit.collapse();
     this.contentEl = createDiv({ cls: 'pocket-codex-inline-review' });
     this.contentEl.contentEditable = 'false';
-    this.onOpen();
-    if (this.closed) return;
     const pos = this.start + changedOffset(this.before, this.after);
     const line = cm.state.doc.lineAt(this.text.slice(0, pos).replace(/\r\n/g, '\n').length);
+    this.contentEl.dataset.line = String(line.number);
+    this.contentEl.dataset.startLine = String(this.text.slice(0, this.start).split('\n').length);
+    this.onOpen();
+    if (this.closed) return;
     if (!cm.state.field(field, false)) cm.dispatch({ effects: StateEffect.appendConfig.of(field) });
     const marks = Decoration.set([
       Decoration.line({ class: 'pocket-codex-review-line' }).range(line.from),
       Decoration.widget({ widget: new ReviewWidget(this.contentEl), block: true, side: 1 }).range(line.to),
     ], true);
     cm.dispatch({ effects: [show.of(marks), EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 55 })] });
+    // The mobile keyboard can move the editor after the textarea receives focus.
+    let lastHeight = 0;
+    let lastFocus: Element | null = null;
     this.watch = window.setInterval(() => {
+      const height = cm.scrollDOM.clientHeight;
+      if (height > 0 && height !== lastHeight) {
+        this.contentEl.style.setProperty('--review-available', Math.max(1, height - 14) + 'px');
+      }
+      const focus = cm.dom.ownerDocument.activeElement;
+      if ((height !== lastHeight || focus !== lastFocus) && focus?.tagName === 'TEXTAREA' && this.contentEl.contains(focus)) {
+        const top = cm.scrollDOM.getBoundingClientRect().top;
+        const panel = this.contentEl.getBoundingClientRect();
+        cm.scrollDOM.scrollTop += panel.top - top - 6;
+        const preview = this.contentEl.querySelector('.pocket-codex-review-body');
+        const change = preview?.querySelector('[aria-current="true"]');
+        if (preview && change) {
+          preview.scrollTop += change.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+        }
+      }
+      lastHeight = height;
+      lastFocus = focus;
       if (!cm.dom.isConnected || view.file !== file || file.path !== this.path ||
         getEditorView(view.editor) !== cm || cm.state.field(field, false) !== marks) this.close();
     }, 350);

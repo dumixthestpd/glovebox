@@ -227,3 +227,33 @@ it('reads visible Canvas files as text', async () => {
   } as unknown as App);
   expect(await device.call({ action: 'read' })).toMatchObject({ ok: true, text: '{"nodes":[]}' });
 });
+
+it('maps closed CRLF notes to editor offsets and verifies disk before saving', async () => {
+  const { MarkdownView } = await import('obsidian');
+  const file = { path: 'Sample.md' };
+  let disk = 'one\r\nblue\r\nthree';
+  let opened = false;
+  let text = disk.replace(/\r\n/g, '\n');
+  const view = Object.assign(Object.create(MarkdownView.prototype), {
+    file, getMode: () => 'source',
+    editor: {
+      getValue: () => text, offsetToPos: (i: number) => i,
+      replaceRange: (value: string, start: number, end: number) => {
+        text = text.slice(0, start) + value + text.slice(end);
+      },
+    },
+    save: async () => { disk = text; },
+  });
+  const device = new MobileVault({
+    workspace: { getActiveFile: () => file, getLeavesOfType: () => opened ? [{ view }] : [] },
+    vault: { getFileByPath: () => file, read: async () => disk },
+  } as unknown as App);
+  const read = await device.call({ action: 'read' }) as { revision: string };
+  jest.spyOn(device as unknown as { review: (r: { apply: (v: string, cb: () => void) => Promise<void> }) => Promise<void> },
+    'review').mockImplementation(async r => {
+    opened = true;
+    await r.apply('green', jest.fn());
+  });
+  await device.call({ action: 'replace', revision: read.revision, before: 'blue', after: 'green' });
+  expect(disk).toBe('one\ngreen\nthree');
+});

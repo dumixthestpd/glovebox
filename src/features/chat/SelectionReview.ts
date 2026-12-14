@@ -2,6 +2,7 @@ import { diffChars, diffLines } from 'diff';
 import { type App, type MarkdownView, Notice } from 'obsidian';
 
 import { InlineReview } from './InlineReview';
+import { inlineControls, showFeedback } from './ReviewControls';
 import type { ChatState } from './state/ChatState';
 
 interface Snapshot {
@@ -99,7 +100,9 @@ class SelectionInlineReview extends InlineReview {
       contentEl, snapshot.path, snapshot.original, this.replacement, this.reason,
     );
     actions.createEl('button', { text: 'Reject' }).onclick = () => this.close();
-    actions.createEl('button', { text: 'Request changes' }).onclick = () => {
+    const request = actions.createEl('button', { text: 'Request changes' });
+    request.onclick = () => {
+      if (showFeedback(feedback, request)) return;
       if (!active() || this.state.isStreaming || !feedback.value.trim()) {
         new Notice('Add feedback and return to the original idle chat.');
         return;
@@ -132,20 +135,24 @@ export function renderReviewFields(
   contentEl: HTMLElement, path: string, original: string, replacement: string, reason = '',
 ) {
   contentEl.addClass('pocket-codex-selection-review');
-  contentEl.createEl('small', { text: path });
-  if (reason) contentEl.createEl('p', { text: reason });
-  contentEl.createEl('h4', { text: 'Changes' });
-  const preview = contentEl.createDiv();
-  contentEl.createEl('h4', { text: 'Proposed replacement' });
+  const inline = contentEl.classList?.contains('pocket-codex-inline-review');
+  if (!inline) contentEl.createEl('small', { text: path });
+  const preview = contentEl.createDiv({ cls: 'pocket-codex-review-body' });
+  if (!inline) contentEl.createEl('h4', { text: 'Proposed replacement' });
   const input = contentEl.createEl('textarea');
   input.value = replacement;
   input.rows = 7;
+  const controls = renderReviewActions(contentEl);
+  const update = inline ? inlineControls(contentEl, path, preview, input, controls.feedback) : undefined;
   const base = original.replace(/\r\n?/g, '\n');
   const refresh = () => {
     preview.textContent = '';
+    const anchors: HTMLElement[] = [];
+    if (reason) preview.createEl('p', { text: reason });
     const draft = input.value;
     if (draft === base) {
-      preview.createSpan({ text: base });
+      preview.createSpan({ text: inline ? 'All edits reverted.' : base });
+      update?.(anchors);
       return;
     }
     const changes = base.length + draft.length <= 32000
@@ -154,6 +161,7 @@ export function renderReviewFields(
     const parts = changes && changes.length <= 120
       ? changes
       : [{ removed: true, added: false, value: base }, { added: true, removed: false, value: draft }];
+    let originalLine = Number(contentEl.dataset?.startLine ?? contentEl.dataset?.line);
     let cursor = 0;
     let index = 0;
     while (index < parts.length) {
@@ -163,18 +171,31 @@ export function renderReviewFields(
         const context = lines.length <= 6 ? part.value
           : [...(index ? lines.slice(0, 2) : []), '…', ...(index + 1 < parts.length ? lines.slice(-3) : [])].join('\n');
         preview.createSpan({ text: context });
+        originalLine += lines.length - 1;
         cursor += part.value.length;
         index++;
         continue;
       }
       const start = cursor;
       let restore = '';
+      let removed: HTMLElement | undefined;
+      let added: HTMLElement | undefined;
       while (index < parts.length && (parts[index].added || parts[index].removed)) {
         const change = parts[index++];
         if (change.removed) restore += change.value;
         else cursor += change.value.length;
-        if (change.value) preview.createEl(change.removed ? 'del' : 'ins', { text: change.value });
+        if (change.value) {
+          const row = preview.createEl(change.removed ? 'del' : 'ins', { text: change.value });
+          if (change.removed) removed = row;
+          else added = row;
+        }
       }
+      const anchor = removed ?? added;
+      if (anchor && inline) {
+        anchor.dataset.line = String(originalLine);
+        anchors.push(anchor);
+      }
+      originalLine += restore.split('\n').length - 1;
       // Keep independent edits reversible even when they share one displayed line.
       const chunks = cursor - start + restore.length <= 4096
         ? diffChars(restore, draft.slice(start, cursor), { timeout: 5, maxEditLength: 128 }) : undefined;
@@ -195,6 +216,20 @@ export function renderReviewFields(
           pos += chunk.value.length;
         }
       }
+      if (inline && removed && added && ranges.length && ranges.length <= 12) {
+        removed.textContent = added.textContent = '';
+        let end = start;
+        for (const range of ranges) {
+          const unchanged = draft.slice(end, range.from);
+          removed.append(unchanged);
+          added.append(unchanged);
+          if (range.old) removed.createEl('mark', { text: range.old });
+          if (range.from < range.to) added.createEl('mark', { text: draft.slice(range.from, range.to) });
+          end = range.to;
+        }
+        removed.append(draft.slice(end, cursor));
+        added.append(draft.slice(end, cursor));
+      }
       const edits = ranges.length > 1 && ranges.length <= 8 ? ranges : [{ from: start, to: cursor, old: restore }];
       for (const edit of edits) {
         const label = (draft.slice(edit.from, edit.to) || edit.old).slice(0, 24);
@@ -207,10 +242,11 @@ export function renderReviewFields(
         };
       }
     }
+    update?.(anchors);
   };
   input.oninput = refresh;
   refresh();
-  return { input, ...renderReviewActions(contentEl) };
+  return { input, ...controls };
 }
 
 export function renderReviewActions(contentEl: HTMLElement) {

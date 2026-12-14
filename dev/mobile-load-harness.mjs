@@ -634,7 +634,7 @@ async function runPass(platformKind) {
     }
 
     const app = createFakeApp({ withBasePath: platformKind === 'desktop' });
-    const plugin = new PluginClass(app, { id: 'glovebox', name: "Glovebox", version: '0.1.0-dev.6' });
+    const plugin = new PluginClass(app, { id: 'glovebox', name: "Glovebox", version: '0.1.0-dev.7' });
     await plugin.onload();
     result.onloadResolved = true;
 

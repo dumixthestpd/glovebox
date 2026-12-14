@@ -639,9 +639,9 @@ export function createTab(options: TabCreateOptions): TabData {
   };
 
   if (Platform?.isDesktopApp === false) {
-    state.macWorkspace = new WorkspaceSelection(plugin.app, conversation?.id ?? null);
-    mountWorkspaceButton(plugin.app, dom.inputContainerEl, state.macWorkspace,
-      () => !state.isStreaming && !state.isCreatingConversation);
+    const selection = WorkspaceSelection.forVault(plugin.app);
+    dom.eventCleanups.push(mountWorkspaceButton(plugin.app, dom.inputContainerEl, selection,
+      () => !state.isStreaming && !state.isCreatingConversation));
   }
   return tab;
 }
@@ -758,7 +758,7 @@ export async function initializeTabService(
       providerId,
     });
     service = runtime;
-    if (tab.state.macWorkspace) runtime.bindWorkspace?.(() => tab.state.macWorkspace!.value);
+    if (Platform?.isDesktopApp === false) runtime.bindWorkspace?.(() => WorkspaceSelection.forVault(plugin.app).value);
     unsubscribeReadyState = runtime.onReadyStateChange(() => {});
     tab.dom.eventCleanups.push(() => unsubscribeReadyState?.());
 

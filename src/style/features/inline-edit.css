@@ -355,64 +355,184 @@ body.pocket-codex-mobile .pocket-codex-selection-review button {
 }
 
 .pocket-codex-review-line {
-  background: var(--text-highlight-bg);
+  box-shadow: inset 2px 0 var(--interactive-accent);
 }
 
 .pocket-codex-inline-review {
+  display: flex !important;
+  flex-direction: column;
+  margin-block: var(--size-4-2);
   background: var(--background-primary);
-  border-inline-start: 3px solid var(--interactive-accent);
-  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--radius-m);
   white-space: normal;
   font: var(--font-ui-small) var(--font-interface);
-  max-height: 46vh;
+  max-height: min(56vh, var(--review-available, 56vh));
   overflow: auto;
-  overscroll-behavior: contain;
 }
 
-.pocket-codex-inline-review h4 {
-  margin: var(--size-4-1) 0;
+.pocket-codex-review-heading,
+.pocket-codex-inline-review .modal-button-container {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  background: var(--background-secondary);
+  margin: 0;
+}
+
+.pocket-codex-review-heading strong {
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.pocket-codex-review-heading small {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pocket-codex-inline-review [hidden] {
+  display: none;
+}
+
+.pocket-codex-inline-review > div.pocket-codex-review-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--font-text-size) / 1.55 var(--font-text);
+  background: var(--background-primary);
+}
+
+.pocket-codex-review-body > span,
+.pocket-codex-review-body > p {
+  color: var(--text-muted);
   font-size: var(--font-ui-small);
 }
 
+.pocket-codex-inline-review .pocket-codex-review-body > span,
+.pocket-codex-inline-review .pocket-codex-review-body > p {
+  display: block;
+  padding-inline: 1.8em var(--size-4-2);
+  margin: var(--size-4-1) 0;
+}
+
 .pocket-codex-inline-review textarea {
-  height: 3.5em;
-  min-height: 2em;
+  flex: 0 1 auto;
+  height: 6em;
+  min-height: 3em;
+  font-size: var(--font-ui-medium);
+  border-radius: 0;
+  background: var(--background-primary);
 }
 
 .pocket-codex-inline-review .modal-button-container {
-  display: flex;
+  position: static;
   flex-flow: row wrap;
-  gap: var(--size-4-1);
-  margin: 0;
-  padding: var(--size-4-1) 0;
+  justify-content: flex-end;
 }
 
-.pocket-codex-inline-review .modal-button-container button {
-  flex: 1 1 auto;
+.pocket-codex-inline-review .modal-button-container button,
+.pocket-codex-review-heading button,
+.pocket-codex-inline-review .pocket-codex-review-body button {
   width: auto;
   padding-inline: var(--size-4-2);
+  font-size: var(--font-ui-small);
   margin: 0;
+}
+
+.pocket-codex-inline-review .modal-button-container button:first-child {
+  margin-inline-end: auto;
+  color: var(--text-error);
+}
+
+.pocket-codex-inline-review .modal-button-container button:not(.mod-cta),
+.pocket-codex-inline-review .pocket-codex-review-body button,
+.pocket-codex-review-heading button {
+  background: transparent;
+  box-shadow: none;
+}
+
+.pocket-codex-inline-review .pocket-codex-review-body button {
+  color: var(--text-muted);
+  max-width: 95%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.pocket-codex-inline-review .modal-button-container button.mod-cta {
+  padding-inline: var(--size-4-5);
 }
 
 .pocket-codex-inline-review del,
 .pocket-codex-inline-review ins {
   display: block;
+  position: relative;
   text-decoration: none;
   color: var(--text-normal);
-  padding-inline: var(--size-4-2);
-  border-inline-start: 3px solid var(--text-error);
-  background: rgba(var(--color-red-rgb), 0.19);
+  padding: var(--size-4-1) var(--size-4-2) var(--size-4-1) 1.8em;
+  border-inline-start: 3px solid var(--color-red);
+  background: rgba(var(--color-red-rgb), 0.12);
 }
 
 .pocket-codex-inline-review ins {
   border-color: var(--color-green);
-  background: rgba(var(--color-green-rgb), 0.19);
+  background: rgba(var(--color-green-rgb), 0.12);
 }
 
-.pocket-codex-inline-review del::before {
-  content: '− ';
+.pocket-codex-inline-review mark {
+  color: inherit;
+  border-radius: var(--radius-s);
+  background: rgba(var(--color-red-rgb), 0.3);
+}
+
+.pocket-codex-inline-review ins mark {
+  background: rgba(var(--color-green-rgb), 0.32);
+}
+
+.pocket-codex-inline-review del::before,
+.pocket-codex-inline-review ins::before {
+  position: absolute;
+  inset-inline-start: 0.45em;
+  font-family: var(--font-monospace);
+  color: var(--color-red);
+  content: '−';
 }
 
 .pocket-codex-inline-review ins::before {
-  content: '+ ';
+  color: var(--color-green);
+  content: '+';
+}
+
+.pocket-codex-inline-review [aria-current="true"],
+.pocket-codex-inline-review del[aria-current="true"] + ins {
+  box-shadow: inset 4px 0 var(--interactive-accent);
+}
+
+body.pocket-codex-mobile .pocket-codex-review-heading button {
+  min-width: 40px;
+}
+
+.pocket-codex-inline-review .pocket-codex-review-body button:hover,
+.pocket-codex-review-heading button:hover {
+  background: var(--background-modifier-hover);
+}
+
+@media (max-height: 520px) {
+  .pocket-codex-inline-review {
+    max-height: min(64vh, var(--review-available, 64vh));
+  }
+
+  .pocket-codex-inline-review textarea {
+    height: 3.5em;
+  }
 }

@@ -1,5 +1,4 @@
 import type { UsageInfo } from '../../../core/types';
-import type { WorkspaceSelection } from '../../../remote/WorkspaceSelection';
 import type {
   ChatMessage,
   ChatStateCallbacks,
@@ -46,7 +45,6 @@ function createInitialState(): ChatStateData {
 }
 
 export class ChatState {
-  macWorkspace?: WorkspaceSelection;
   private state: ChatStateData;
   private _callbacks: ChatStateCallbacks;
   private thinkingIndicatorTimeoutWindow: Window | null = null;

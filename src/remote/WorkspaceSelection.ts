@@ -1,49 +1,47 @@
 import type { HostWorkspace } from '../core/runtime/ChatRuntime';
 
 interface LocalStore {
-  vault?: { getName(): string };
-  loadLocalStorage(key: string): unknown;
-  saveLocalStorage(key: string, value: HostWorkspace): void;
+  vault: { getName(): string };
+  loadLocalStorage?(key: string): unknown;
+  saveLocalStorage?(key: string, value: HostWorkspace): void;
 }
 
-// Obsidian's local store is Vault-specific. Never accept Mac write targets from synced note metadata.
+// Obsidian scopes App storage to a Vault. Keep Mac write permissions off synced notes.
+const key = 'glovebox.vault-workspace';
+const selections = new WeakMap<LocalStore, WorkspaceSelection>();
+
 export class WorkspaceSelection {
-  value: HostWorkspace = { contextPaths: [] };
-  onChange?: () => void;
-  private id: string | null = null;
+  private readonly listeners = new Set<() => void>();
+  value: HostWorkspace;
 
-  constructor(private storage: LocalStore, id: string | null) {
-    this.restore(id);
+  static forVault(app: LocalStore) {
+    let selection = selections.get(app);
+    if (!selection) {
+      selection = new WorkspaceSelection(app);
+      selections.set(app, selection);
+    }
+    return selection;
   }
 
-  private get key() { return 'glovebox.workspace.' + this.id; }
-
-  restore(id: string | null) {
-    this.id = id;
-    const saved = id ? this.read() : null;
-    this.value = saved && Array.isArray(saved.contextPaths) ? saved : { contextPaths: [] };
-    this.onChange?.();
+  private constructor(private app: LocalStore) {
+    const saved = (app.loadLocalStorage ? app.loadLocalStorage(key)
+      : JSON.parse(window.localStorage.getItem(this.legacyKey) ?? 'null')) as HostWorkspace | null;
+    this.value = saved && Array.isArray(saved.contextPaths) && saved.contextPaths.every(p => typeof p === 'string')
+      && (saved.workspacePath === undefined || typeof saved.workspacePath === 'string') ? saved : { contextPaths: [] };
   }
 
-  // Obsidian before 1.8.7 has no Vault-local storage helpers.
-  private get legacyKey() { return JSON.stringify([this.storage.vault?.getName(), this.key]); }
+  private get legacyKey() { return JSON.stringify([this.app.vault.getName(), key]); }
 
-  private read(): HostWorkspace | null {
-    if (this.storage.loadLocalStorage) return this.storage.loadLocalStorage(this.key) as HostWorkspace | null;
-    return JSON.parse(window.localStorage.getItem(this.legacyKey) ?? 'null') as HostWorkspace | null;
-  }
-
-  bindDraft(id: string) {
-    this.id = id;
-    this.save(this.value);
+  subscribe(render: () => void) {
+    this.listeners.add(render);
+    render();
+    return () => { this.listeners.delete(render); };
   }
 
   save(value: HostWorkspace) {
-    if (this.id) {
-      if (this.storage.saveLocalStorage) this.storage.saveLocalStorage(this.key, value);
-      else window.localStorage.setItem(this.legacyKey, JSON.stringify(value));
-    }
+    if (this.app.saveLocalStorage) this.app.saveLocalStorage(key, value);
+    else window.localStorage.setItem(this.legacyKey, JSON.stringify(value));
     this.value = value;
-    this.onChange?.();
+    for (const render of this.listeners) render();
   }
 }

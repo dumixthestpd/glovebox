@@ -40,7 +40,7 @@ Based on Pocket Codex (local source snapshot 7d621e82), derived from [Pocket Cod
 
 Glovebox opens the Markdown note at the first changed line. Review removed lines (−) and proposed lines (+) directly in the editor. The comparison updates as you edit the proposed replacement. Large rewrites show the full old and new text. The same review works for selections and mobile note edits. Attachment review uses Obsidian's PDF.js loader and browser image previews. Other binary formats show metadata and a byte comparison on replacement.
 
-Tap **Revert** beside a change to undo it in the draft. Other edits remain available for review. Only accepting the draft writes it to the Vault. Glovebox handles review on the current device and uses jsdiff for line comparison. No companion plugin is required.
+Use the arrows to jump between changes. The header shows the line and change number. **Edit draft** opens the proposed text. **Request changes** opens a feedback field and hides Accept until you cancel or send feedback. Tap **Revert** beside a change to undo it in the draft. Other edits remain available for review. Only accepting the draft writes it to the Vault. Glovebox handles review on the current device and uses jsdiff for line comparison. No companion plugin is required.
 
 ## Vault workspaces on the Mac
 
@@ -49,9 +49,9 @@ Glovebox uses the open Obsidian Vault name. Under `~/Glovebox/<Vault name>/`, co
 Codex runtime state lives in `~/.glovebox/<device key>/`, outside the code folder. The runtime links the daemon account’s login, configuration and skills from its CODEX_HOME or ~/.codex. A provider-specific CODEX_HOME override does not select a different account in device mode. Never sync or share this private runtime directory. Vault notes and Obsidian chat records stay on the device. Older clients use the configured host folder name. Start a new conversation after upgrading or renaming a Vault. Existing sessions stay in their original locations.
 
 
-## Session settings (dev.6)
+## Vault settings (dev.7)
 
-Install the matching daemon and client. In a mobile Codex tab, tap **Mac workspace** above the composer. Use **Choose** to give this session a dedicated writable project inside Documents, Desktop, Downloads, Developer, or Projects. Use **Link folder** for up to eight separate reference folders, then tap **Save workspace**. **Use default** returns to the private per-device workspace. Changes apply on the next turn. Each device remembers its own selection for each saved chat.
+Install the matching daemon and client. In a mobile Codex tab, tap **Mac workspace** above the composer. Use **Choose** to give this Vault a dedicated writable project inside Documents, Desktop, Downloads, Developer, or Projects. Use **Link folder** for up to eight separate reference folders, then tap **Save workspace**. **Use default** returns to the private per-device workspace. Changes apply on the next turn. Each device remembers its own selection for each Vault. All tabs and future chats in that Vault use the same folders. A running turn finishes in its original workspace. When upgrading from dev.6, choose folders once per Vault. Older chat-specific grants stay inactive.
 
 Codex can modify the selected Mac project without the device review step. Keep synced Vault copies out of that project. The configured host Vault, its ancestors and descendants, hidden paths, and symbolic links are excluded. Linked folders are read-only for the Codex shell. They guide the model's search. The shell can still read other Mac files, and MCP tools have their own permissions. Switching folders preserves conversation history. Start a fresh chat when you want to leave old context behind. Codex loads project settings according to its own project trust rules.
 

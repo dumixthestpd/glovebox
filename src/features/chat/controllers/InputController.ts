@@ -1249,7 +1249,6 @@ export class InputController {
         sessionId,
         ...(selectedModel ? { selectedModel } : {}),
       });
-      state.macWorkspace?.bindDraft(conversation.id);
       state.currentConversationId = conversation.id;
     }
 
