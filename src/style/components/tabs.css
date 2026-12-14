@@ -65,10 +65,15 @@
   display: none;
 }
 
+body.pocket-codex-mobile .pocket-codex-input-nav-actions {
+  gap: 4px;
+}
+
 body.pocket-codex-mobile .pocket-codex-tab-badge {
   flex: 0 0 auto;
-  width: auto;
-  max-width: none;
+  width: calc(50% - 2px);
+  min-width: 140px;
+  max-width: 210px;
   height: 48px;
   padding: 0;
   border-radius: var(--radius-m);
@@ -78,10 +83,10 @@ body.pocket-codex-mobile .pocket-codex-tab-badge {
 body.pocket-codex-mobile .pocket-codex-tab-switch-label {
   display: block;
   box-sizing: border-box;
+  flex: 1 1 auto;
   min-width: 92px;
-  max-width: 168px;
   line-height: 44px;
-  padding-inline: 10px;
+  padding-inline: 5px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -93,6 +98,7 @@ body.pocket-codex-mobile .pocket-codex-tab-badge-close {
   align-items: center;
   justify-content: center;
   flex: 0 0 44px;
+  width: 44px;
   height: 44px;
   border-inline-start: 1px solid var(--background-modifier-border);
   font-size: 20px;

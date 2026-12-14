@@ -37,6 +37,17 @@
   min-height: 200px;
 }
 
+body.pocket-codex-mobile .pocket-codex-welcome {
+  min-height: 0;
+  padding: 8px;
+}
+
+@media (max-height: 600px) {
+  body.pocket-codex-mobile .pocket-codex-welcome-greeting {
+    display: none;
+  }
+}
+
 .pocket-codex-welcome-text {
   font-family: 'Copernicus', 'Tiempos Headline', 'Tiempos', Georgia, 'Times New Roman', serif;
   font-size: 28px;
