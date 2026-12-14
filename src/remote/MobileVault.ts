@@ -1,5 +1,6 @@
 import { type App, MarkdownView, Modal, Notice, type TFile } from 'obsidian';
 
+import { InlineReview } from '../features/chat/InlineReview';
 import { renderReviewActions, renderReviewFields } from '../features/chat/SelectionReview';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
 import { differenceSummary, pdfPreview } from './filePreview';
@@ -7,6 +8,7 @@ import { differenceSummary, pdfPreview } from './filePreview';
 type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
 
 type Review = {
+  inline?: InlineReview;
   target: string;
   generation: number;
   next: string;
@@ -41,7 +43,7 @@ export function uniqueRange(text: string, before: string): number {
 
 export class MobileVault {
   private snapshot?: Snapshot;
-  private modal?: Modal;
+  private modal?: Modal | InlineReview;
   private generation = 0;
 
   constructor(private app: App) {}
@@ -54,10 +56,10 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private review({ target, generation, next, render, apply }: Review): Promise<unknown> {
+  private review({ inline, target, generation, next, render, apply }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     return new Promise(resolve => {
-      const modal = new Modal(this.app);
+      const modal = inline ?? new Modal(this.app);
       this.modal = modal;
       let applying = false;
       let finished = false;
@@ -233,6 +235,8 @@ export class MobileVault {
       return await this.review({
         target, generation,
         next: 'Continue this turn. Call mobile_read for this path, then mobile_replace with the revised proposal based on the feedback.',
+        inline: /\.md$/i.test(target)
+          ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view) : undefined,
         render: content => renderReviewFields(content, target, before, after),
         apply: async (replacement, started) => {
           const verify = (text: string) => {

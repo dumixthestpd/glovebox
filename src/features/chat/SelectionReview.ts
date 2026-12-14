@@ -1,6 +1,7 @@
-import { diffChars } from 'diff';
-import { type App, type MarkdownView, Modal, Notice } from 'obsidian';
+import { diffChars, diffLines } from 'diff';
+import { type App, type MarkdownView, Notice } from 'obsidian';
 
+import { InlineReview } from './InlineReview';
 import type { ChatState } from './state/ChatState';
 
 interface Snapshot {
@@ -80,13 +81,14 @@ export function finishReview(state: ChatState, prompt: string, reply: string): v
   const replacement = parseProposal(reply, review.token);
   if (!replacement || !review.active()) return;
   const reason = reply.split('<proposal-' + review.token + '>')[0].trim();
-  new SelectionReviewModal(review.view.app, review, replacement, reason, state).open();
+  new SelectionInlineReview(review.view.app, review, replacement, reason, state).open();
 }
 
-class SelectionReviewModal extends Modal {
+class SelectionInlineReview extends InlineReview {
   constructor(app: App, private review: Review, private replacement: string,
     private reason: string, private state: ChatState) {
-    super(app);
+    const { snapshot } = review;
+    super(app, snapshot.path, snapshot.bufferText, snapshot.start, snapshot.original, replacement, review.view);
   }
 
   onOpen(): void {
@@ -147,7 +149,7 @@ export function renderReviewFields(
       return;
     }
     const changes = base.length + draft.length <= 32000
-      ? diffChars(base, draft, { timeout: 20, maxEditLength: 256 })
+      ? diffLines(base, draft, { timeout: 20, maxEditLength: 256 })
       : undefined;
     const parts = changes && changes.length <= 120
       ? changes
@@ -157,7 +159,10 @@ export function renderReviewFields(
     while (index < parts.length) {
       const part = parts[index];
       if (!part.added && !part.removed) {
-        preview.createSpan({ text: part.value });
+        const lines = part.value.split('\n');
+        const context = lines.length <= 6 ? part.value
+          : [...(index ? lines.slice(0, 2) : []), '…', ...(index + 1 < parts.length ? lines.slice(-3) : [])].join('\n');
+        preview.createSpan({ text: context });
         cursor += part.value.length;
         index++;
         continue;
@@ -170,13 +175,37 @@ export function renderReviewFields(
         else cursor += change.value.length;
         if (change.value) preview.createEl(change.removed ? 'del' : 'ins', { text: change.value });
       }
-      const end = cursor;
-      const revert = preview.createEl('button', { text: 'Revert', attr: { type: 'button' } });
-      revert.onclick = () => {
-        if (input.disabled || input.value !== draft) return;
-        input.value = draft.slice(0, start) + restore + draft.slice(end);
-        refresh();
-      };
+      // Keep independent edits reversible even when they share one displayed line.
+      const chunks = cursor - start + restore.length <= 4096
+        ? diffChars(restore, draft.slice(start, cursor), { timeout: 5, maxEditLength: 128 }) : undefined;
+      const ranges: Array<{ from: number; to: number; old: string }> = [];
+      let pos = start;
+      let group: typeof ranges[number] | undefined;
+      for (const chunk of chunks ?? []) {
+        if (chunk.removed || chunk.added) {
+          if (!group) {
+            group = { from: pos, to: pos, old: '' };
+            ranges.push(group);
+          } else if (pos > group.to) group.old += draft.slice(group.to, pos);
+          if (chunk.removed) group.old += chunk.value;
+          else pos += chunk.value.length;
+          group.to = pos;
+        } else {
+          if (chunk.value.length >= 3 || chunk.value.includes('\n')) group = undefined;
+          pos += chunk.value.length;
+        }
+      }
+      const edits = ranges.length > 1 && ranges.length <= 8 ? ranges : [{ from: start, to: cursor, old: restore }];
+      for (const edit of edits) {
+        const label = (draft.slice(edit.from, edit.to) || edit.old).slice(0, 24);
+        const text = edits.length === 1 ? 'Revert' : 'Revert “' + label + '”';
+        const revert = preview.createEl('button', { text, attr: { type: 'button' } });
+        revert.onclick = () => {
+          if (input.disabled || input.value !== draft) return;
+          input.value = draft.slice(0, edit.from) + edit.old + draft.slice(edit.to);
+          refresh();
+        };
+      }
     }
   };
   input.oninput = refresh;

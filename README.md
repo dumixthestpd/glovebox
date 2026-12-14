@@ -38,9 +38,9 @@ Based on Pocket Codex (local source snapshot 7d621e82), derived from [Pocket Cod
 
 ## Reviewing changes
 
-The Changes panel updates as you edit the proposed replacement. Strikethrough marks removals and underline marks additions. Large rewrites show the full old and new text. The same review works for selections and mobile note edits. Attachment review uses Obsidian's PDF.js loader and browser image previews. Other binary formats show metadata and a byte comparison on replacement.
+Glovebox opens the Markdown note at the first changed line. Review removed lines (−) and proposed lines (+) directly in the editor. The comparison updates as you edit the proposed replacement. Large rewrites show the full old and new text. The same review works for selections and mobile note edits. Attachment review uses Obsidian's PDF.js loader and browser image previews. Other binary formats show metadata and a byte comparison on replacement.
 
-Tap **Revert** beside a change to undo it in the draft. Other edits remain available for review. Only accepting the draft writes it to the Vault. Glovebox handles review on the current device and uses jsdiff for character comparison. No companion plugin is required.
+Tap **Revert** beside a change to undo it in the draft. Other edits remain available for review. Only accepting the draft writes it to the Vault. Glovebox handles review on the current device and uses jsdiff for line comparison. No companion plugin is required.
 
 ## Vault workspaces on the Mac
 

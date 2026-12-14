@@ -190,23 +190,7 @@ export class ImageContextManager {
     button.className = 'pocket-codex-image-attach-btn';
     button.setAttribute('type', 'button');
     button.setAttribute('aria-label', 'Attach image');
-    // Inline SVG rather than setIcon: on iOS, Obsidian's icon lookup paints an
-    // empty button for some names / dynamically-created elements, so an inline
-    // path is the only reliable option. This is Lucide's "paperclip" glyph.
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = ownerDocument.createElementNS(svgNs, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '18');
-    svg.setAttribute('height', '18');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    const clipPath = ownerDocument.createElementNS(svgNs, 'path');
-    clipPath.setAttribute('d', 'm21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48');
-    svg.appendChild(clipPath);
-    button.appendChild(svg);
+    button.textContent = '📎 Image';
 
     // eslint-disable-next-line obsidianmd/prefer-create-el -- Keep the input in the container's document.
     const fileInput = ownerDocument.createElement('input');

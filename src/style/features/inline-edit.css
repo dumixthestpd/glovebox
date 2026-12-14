@@ -353,3 +353,66 @@ body.pocket-codex-mobile .pocket-codex-file-review button,
 body.pocket-codex-mobile .pocket-codex-selection-review button {
   min-height: 44px;
 }
+
+.pocket-codex-review-line {
+  background: var(--text-highlight-bg);
+}
+
+.pocket-codex-inline-review {
+  background: var(--background-primary);
+  border-inline-start: 3px solid var(--interactive-accent);
+  padding: var(--size-4-2);
+  white-space: normal;
+  font: var(--font-ui-small) var(--font-interface);
+  max-height: 46vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.pocket-codex-inline-review h4 {
+  margin: var(--size-4-1) 0;
+  font-size: var(--font-ui-small);
+}
+
+.pocket-codex-inline-review textarea {
+  height: 3.5em;
+  min-height: 2em;
+}
+
+.pocket-codex-inline-review .modal-button-container {
+  display: flex;
+  flex-flow: row wrap;
+  gap: var(--size-4-1);
+  margin: 0;
+  padding: var(--size-4-1) 0;
+}
+
+.pocket-codex-inline-review .modal-button-container button {
+  flex: 1 1 auto;
+  width: auto;
+  padding-inline: var(--size-4-2);
+  margin: 0;
+}
+
+.pocket-codex-inline-review del,
+.pocket-codex-inline-review ins {
+  display: block;
+  text-decoration: none;
+  color: var(--text-normal);
+  padding-inline: var(--size-4-2);
+  border-inline-start: 3px solid var(--text-error);
+  background: rgba(var(--color-red-rgb), 0.19);
+}
+
+.pocket-codex-inline-review ins {
+  border-color: var(--color-green);
+  background: rgba(var(--color-green-rgb), 0.19);
+}
+
+.pocket-codex-inline-review del::before {
+  content: '− ';
+}
+
+.pocket-codex-inline-review ins::before {
+  content: '+ ';
+}

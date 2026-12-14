@@ -6,6 +6,8 @@ import type { ChatState } from '@/features/chat/state/ChatState';
 const mockButtons: Record<string, { onclick?: () => void }> = {};
 const mockInputs: Array<{ value: string }> = [];
 
+jest.mock('@/features/chat/InlineReview', () => ({ InlineReview: jest.requireMock('obsidian').Modal }));
+
 jest.mock('obsidian', () => ({
   Notice: jest.fn(),
   Modal: class {

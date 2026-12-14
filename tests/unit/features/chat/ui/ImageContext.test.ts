@@ -628,7 +628,7 @@ describe('ImageContextManager - Private Helpers', () => {
       manager['updateImagePreview']();
       const trayEl = manager['contextTray']['containerEl'];
       expect(trayEl.hasClass('has-content')).toBe(true);
-      expect(trayEl.querySelector('.pocket-codex-image-attach-btn')).not.toBeNull();
+      expect(trayEl.querySelector('.pocket-codex-image-attach-btn')?.textContent).toContain('📎');
       expect(trayEl.querySelector('.pocket-codex-context-chip--image')).toBeNull();
     });
 
@@ -642,7 +642,7 @@ describe('ImageContextManager - Private Helpers', () => {
       manager.clearImages();
 
       const trayEl = manager['contextTray']['containerEl'];
-      expect(trayEl.querySelector('.pocket-codex-image-attach-btn')).not.toBeNull();
+      expect(trayEl.querySelector('.pocket-codex-image-attach-btn')?.textContent).toContain('📎');
       expect(trayEl.querySelector('.pocket-codex-context-chip--image')).toBeNull();
     });
 

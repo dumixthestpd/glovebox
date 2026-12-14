@@ -2,6 +2,8 @@ import type { App } from 'obsidian';
 
 import { MobileVault, uniqueRange } from '@/remote/MobileVault';
 
+jest.mock('@/features/chat/InlineReview', () => ({ InlineReview: jest.requireMock('obsidian').Modal }));
+
 jest.mock('obsidian', () => ({
   ...jest.requireActual('obsidian'),
   Modal: class {
