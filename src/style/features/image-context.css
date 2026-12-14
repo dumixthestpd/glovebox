@@ -119,15 +119,20 @@ body.is-phone .pocket-codex-context-row {
 
 /* The attach button lives in the context row above the textarea, which is easy
    to overlook on a phone/tablet. Make it a prominent accent button on mobile. */
-body.pocket-codex-mobile .pocket-codex-image-attach-btn {
-  width: 40px;
-  height: 40px;
+body.pocket-codex-mobile .pocket-codex-context-row button.pocket-codex-image-attach-btn {
+  /* Obsidian tablet buttons otherwise consume the entire icon box with inline padding. */
+  padding: 0;
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   color: var(--text-on-accent);
   background: var(--interactive-accent);
   border-color: var(--interactive-accent);
 }
 
 body.pocket-codex-mobile .pocket-codex-image-attach-btn svg {
+  flex: none;
   width: 22px;
   height: 22px;
 }
