@@ -17,7 +17,7 @@ import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { prepareDelivery, stageDeviceFile } from './delivery';
 import { mobileScope } from './mobileWorkspace';
 import { authorizeClient } from './config';
-import { releaseIdleWriter } from './writer';
+import { continuesDeviceTurn, releaseIdleWriter } from './writer';
 import { getCodexCatalog } from './catalog';
 import { ProviderRegistry } from '../../src/core/providers/ProviderRegistry';
 import { CodexModelDiscoveryService } from '../../src/providers/codex/runtime/CodexModelDiscoveryService';
@@ -66,6 +66,8 @@ interface RuntimeHost {
   queryRunning: boolean;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
+  lastDeviceTurn?: string;
+  deviceEditing?: boolean;
 }
 
 interface PendingCallback {
@@ -332,21 +334,35 @@ export class PocketCodexServer {
       lastConversation: null,
     };
     if (params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler) {
+      host.deviceEditing = true;
       const { workspace, codexHome } = mobileScope(this.options.vaultPath, host.clientId, undefined, params.vaultName);
       runtime.setMobileVaultHandler(async request => {
         const args = request as { action: string; filename?: unknown; path?: string; revision?: string };
         const owner = host.ownerSocket;
         if (!owner || !host.queryRunning) return null;
+        const deviceCall = async (payload: unknown) => {
+          // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
+          const review = ['replace', 'edit_file', 'deliver'].includes(args.action);
+          if (review || args.action === 'read') {
+            const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
+            this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
+          }
+          const result = await this.bridgeCallback(host, 'mobileVault', payload);
+          if (!result && host.queryRunning && host.ownerSocket === owner) {
+            this.emit(host, { k: 'chunk', chunk: { type: 'error', content: 'No device response. Check the note before retrying.' } });
+          }
+          return result;
+        };
         try {
           if (args.action === 'read') {
-            const result = await this.bridgeCallback(host, 'mobileVault', request);
+            const result = await deviceCall(request);
             if (owner !== host.ownerSocket || !host.queryRunning) return null;
             return await stageDeviceFile(workspace, result, host.stagedFiles);
           }
-          if (args.action !== 'deliver' && args.action !== 'edit_file') return this.bridgeCallback(host, 'mobileVault', request);
+          if (args.action !== 'deliver' && args.action !== 'edit_file') return deviceCall(request);
           const payload = await prepareDelivery(workspace, args.filename);
           if (host.ownerSocket !== owner || !host.queryRunning) return null;
-          return this.bridgeCallback(host, 'mobileVault', {
+          return deviceCall({
             ...payload, action: args.action, path: args.path, revision: args.revision,
           });
         } catch (error) {
@@ -391,6 +407,7 @@ export class PocketCodexServer {
         WireConversationState | null,
         string[] | undefined,
       ];
+      host.lastDeviceTurn = undefined;
       host.lastConversation = conversation ?? null;
       host.runtime.syncConversationState(conversation, externalContextPaths);
       return null;
@@ -412,7 +429,7 @@ export class PocketCodexServer {
     }
 
     const request = turnRequestFromWire(params.request);
-    if (params.conversation !== undefined) {
+    if (params.conversation !== undefined && !continuesDeviceTurn(host.lastDeviceTurn, params.history, params.conversation)) {
       host.lastConversation = params.conversation ?? null;
       host.runtime.syncConversationState(params.conversation ?? null, params.externalContextPaths);
     }
@@ -431,7 +448,10 @@ export class PocketCodexServer {
         for await (const chunk of host.runtime.query(prepared, params.history, options)) {
           this.emit(host, { k: 'chunk', chunk: jsonSafe(chunk) as typeof chunk });
         }
-        this.emit(host, { k: 'state', state: this.snapshot(host, { consume: true }) });
+        const state = this.snapshot(host, { consume: true });
+        host.lastDeviceTurn = host.deviceEditing && state.sessionId && !state.sessionInvalidated
+          ? state.turnMetadata?.assistantMessageId ?? state.turnMetadata?.userMessageId : undefined;
+        this.emit(host, { k: 'state', state });
         this.emit(host, { k: 'end' });
       } catch (err) {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });

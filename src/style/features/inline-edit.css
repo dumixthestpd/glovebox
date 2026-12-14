@@ -326,6 +326,7 @@
   height: auto;
 }
 
+.pocket-codex-selection-review .modal-button-container,
 .pocket-codex-file-review .modal-button-container {
   position: sticky;
   bottom: 0;
@@ -348,6 +349,7 @@
   min-height: 32px;
 }
 
-.is-mobile .pocket-codex-selection-review > div:not(.modal-button-container) button {
+body.pocket-codex-mobile .pocket-codex-file-review button,
+body.pocket-codex-mobile .pocket-codex-selection-review button {
   min-height: 44px;
 }

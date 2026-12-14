@@ -22,3 +22,14 @@ export async function releaseIdleWriter<T extends Writer>(hosts: Map<string, T>,
     await previous.runtime.cleanup();
   }
 }
+
+/** Older mobile clients can resend their empty startup snapshot on every turn. */
+export function continuesDeviceTurn(
+  lastTurn: string | undefined,
+  history: { userMessageId?: string; assistantMessageId?: string }[] | undefined,
+  state: { sessionId: string | null; providerState?: Record<string, unknown> } | null,
+): boolean {
+  if (!lastTurn || !history?.length || state?.sessionId || state?.providerState) return false;
+  const last = history[history.length - 1];
+  return last.assistantMessageId === lastTurn || last.userMessageId === lastTurn;
+}

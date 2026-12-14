@@ -44,3 +44,32 @@ it('sends the open device Vault name on runtime creation', async () => {
     providerId: 'codex', mobileVault: true, vaultName: 'Lab notes',
   });
 });
+
+it('sends the last completed device session on follow-up and clears it on reset', async () => {
+  let deliver: (seq: number, ev: QueryEvent) => void;
+  const refs: unknown[] = [];
+  const client = {
+    setQueryEventHandler: (_: string, handler: typeof deliver) => { deliver = handler; },
+    setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+    rpc: async (method: string, params: { conversation?: unknown }) => {
+      if (method === 'runtime.create') return { runtimeId: 'device', mobileVault: true, state: {} };
+      if (method === 'runtime.query') {
+        refs.push(params.conversation);
+        deliver(1, { k: 'state', state: { sessionId: 'saved', sessionInvalidated: false, isReady: true,
+          sessionUpdates: { sessionId: 'saved', providerState: { threadId: 'saved' } } } });
+        deliver(2, { k: 'end' });
+      }
+      return {};
+    },
+  };
+  const runtime = new RemoteChatRuntime({
+    client: client as never, providerId: 'codex', capabilities: {} as never,
+    mobileVault: { call: jest.fn(), cancel: jest.fn() },
+  });
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) runtime.resetSession();
+    const request = runtime.prepareTurn({ text: 'review' } as never);
+    for await (const chunk of runtime.query(request)) expect(chunk).toBeDefined();
+  }
+  expect(refs).toEqual([null, { sessionId: 'saved', providerState: { threadId: 'saved' } }, null]);
+});

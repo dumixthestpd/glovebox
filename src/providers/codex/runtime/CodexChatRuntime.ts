@@ -362,7 +362,9 @@ export class CodexChatRuntime implements ChatRuntime {
     const providerSettings = this.getProviderSettings();
     const model = this.resolveModel(queryOptions, providerSettings);
     const promptSettings = this.getSystemPromptSettings();
-    const promptText = buildSystemPrompt(promptSettings) + (this.mobileVault ? '\n\n' + mobileInstructions : '');
+    const promptText = this.mobileVault
+      ? [mobileInstructions, promptSettings.customPrompt?.trim()].filter(Boolean).join('\n\n')
+      : buildSystemPrompt(promptSettings);
 
     const enqueueChunk = (chunk: StreamChunk): void => {
       this.chunkBuffer.push(chunk);

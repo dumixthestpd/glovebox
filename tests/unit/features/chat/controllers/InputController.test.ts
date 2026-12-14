@@ -1,5 +1,5 @@
 import { createMockEl } from '@test/helpers/mockElement';
-import { Notice } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 
 import { InputController, type InputControllerDeps } from '@/features/chat/controllers/InputController';
 import { ChatState } from '@/features/chat/state/ChatState';
@@ -1172,6 +1172,28 @@ describe('InputController - Message Queue', () => {
 
       expect(prompts[0]).toContain('<linked_note>');
       expect(prompts[1]).not.toContain('<linked_note>');
+    });
+
+    it('keeps an attached mobile note on follow-ups and respects detachment', async () => {
+      const manager = { startSession: jest.fn(), getCurrentNotePath: jest.fn().mockReturnValue('Research/README.md'),
+        shouldSendCurrentNote: () => false, markCurrentNoteSent: jest.fn(), transformContextMentions: (s: string) => s };
+      deps = createSendableDeps({ getFileContextManager: () => manager as any });
+      const agent = (deps as any).mockAgentService;
+      agent.providerId = 'codex';
+      agent.query = jest.fn().mockImplementation(() => createMockStream([{ type: 'done' }]));
+      controller = new InputController(deps);
+      Platform.isMobileApp = true;
+      try {
+        deps.getInputEl().value = 'edit it';
+        await controller.sendMessage();
+        expect(agent.query.mock.calls[0][0].request.currentNotePath).toBe('Research/README.md');
+        manager.getCurrentNotePath.mockReturnValue(null);
+        deps.getInputEl().value = 'detached';
+        await controller.sendMessage();
+        expect(agent.query.mock.calls[1][0].request.currentNotePath).toBeUndefined();
+      } finally {
+        Platform.isMobileApp = false;
+      }
     });
 
     it('should not persist currentNote metadata for /compact turns', async () => {

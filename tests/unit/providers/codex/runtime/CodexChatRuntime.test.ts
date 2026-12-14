@@ -2167,6 +2167,10 @@ describe('CodexChatRuntime', () => {
   it('isolates code from the device Vault and external context', async () => {
     runtime.setMobileVaultHandler(async () => null, { workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn() });
     await collectChunks(runtime.query(createTurn('write code'), [], { externalContextPaths: ['/test/vault'] }));
+    const instructions = findCall('thread/start')[1].baseInstructions;
+    expect(instructions).not.toContain("working directory is the user's vault root");
+    expect(instructions).toContain('mobile_replace opens the review');
+    expect(instructions).toContain('Do not ask for approval in chat');
     expect(mockResolveLaunchSpec.mock.results.at(-1)?.value.env.CODEX_HOME).toBe('/runtime/device');
     expect(findCall('thread/start')[1]).toMatchObject({ cwd: '/scratch/device', sandbox: 'workspace-write' });
     expect(findCall('turn/start')[1]).toMatchObject({

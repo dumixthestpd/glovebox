@@ -1,4 +1,5 @@
 import { createMockEl } from '@test/helpers/mockElement';
+import { Platform } from 'obsidian';
 
 import { TabBar, type TabBarCallbacks } from '@/features/chat/tabs/TabBar';
 import type { TabBarItem } from '@/features/chat/tabs/types';
@@ -385,4 +386,25 @@ describe('TabBar', () => {
       expect(containerEl._classList.has('pocket-codex-tab-badges')).toBe(false);
     });
   });
+});
+
+it('keeps the mobile switch label and close target separate, even after a double tap', () => {
+  const container = createMockEl();
+  const callbacks = createMockCallbacks();
+  Platform.isMobileApp = true;
+  try {
+    const bar = new TabBar(container, callbacks);
+    bar.update([createTabBarItem({ title: 'Reading list' })]);
+    const badge = container._children[0];
+    expect(badge._children[0].textContent).toContain('Reading list');
+    badge.dispatchEvent('click', {});
+    badge.dispatchEvent('dblclick', { preventDefault: jest.fn(), stopPropagation: jest.fn() });
+    expect(callbacks.onTabClick).toHaveBeenCalledWith('tab-1');
+    expect(callbacks.onTabClose).not.toHaveBeenCalled();
+    expect(badge._children[1].textContent).toBe('×');
+    badge._children[1].dispatchEvent('click', { preventDefault: jest.fn(), stopPropagation: jest.fn() });
+    expect(callbacks.onTabClose).toHaveBeenCalledTimes(1);
+  } finally {
+    Platform.isMobileApp = false;
+  }
 });

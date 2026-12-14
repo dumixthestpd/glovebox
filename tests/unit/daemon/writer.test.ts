@@ -1,4 +1,4 @@
-import { releaseIdleWriter } from '../../../daemon/src/writer';
+import { continuesDeviceTurn, releaseIdleWriter } from '../../../daemon/src/writer';
 
 it('waits for the same disconnected device writer and preserves unrelated or active sessions', async () => {
   const make = (clientId = 'device', session = 'thread') => ({
@@ -23,4 +23,14 @@ it('waits for the same disconnected device writer and preserves unrelated or act
   expect(old.runtime.cleanup).toHaveBeenCalledTimes(1);
   expect(hosts.has('old')).toBe(false);
   for (const host of hosts.values()) expect(host.runtime.cleanup).not.toHaveBeenCalled();
+});
+
+it('keeps a mobile thread only for a verified continuation with stale session state', () => {
+  const history = [{ userMessageId: 'turn1' }, { assistantMessageId: 'turn1' }];
+  expect(continuesDeviceTurn('turn1', history, null)).toBe(true);
+  expect(continuesDeviceTurn('turn1', history, { sessionId: null })).toBe(true);
+  expect(continuesDeviceTurn('turn2', history, null)).toBe(false);
+  expect(continuesDeviceTurn('turn1', [], null)).toBe(false);
+  expect(continuesDeviceTurn('turn1', history, { sessionId: 'other' })).toBe(false);
+  expect(continuesDeviceTurn('turn1', history, { sessionId: null, providerState: { forkSource: {} } })).toBe(false);
 });

@@ -1,4 +1,4 @@
-import { Notice, setIcon } from 'obsidian';
+import { Notice, Platform, setIcon } from 'obsidian';
 
 import {
   type BuiltInCommand,
@@ -812,7 +812,8 @@ export class InputController {
     const externalContextSelector = this.deps.getExternalContextSelector();
 
     const currentNotePath = fileContextManager?.getCurrentNotePath() || null;
-    const shouldSendCurrentNote = fileContextManager?.shouldSendCurrentNote(currentNotePath) ?? false;
+    const shouldSendCurrentNote = (Platform.isMobileApp && this.getAgentService()?.providerId === 'codex')
+      || fileContextManager?.shouldSendCurrentNote(currentNotePath);
 
     const editorContext = options.editorContextOverride !== undefined
       ? options.editorContextOverride

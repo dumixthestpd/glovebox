@@ -290,6 +290,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   resetSession(): void {
+    this.conversationState = null;
     this.sessionId = null;
     this.sessionUpdates = null;
     void this.call('resetSession', []).catch(() => undefined);
@@ -535,6 +536,10 @@ export class RemoteChatRuntime implements ChatRuntime {
     if (state.sessionInvalidated) this.sessionInvalidated = true;
     if (state.turnMetadata) this.turnMetadata = state.turnMetadata;
     if (state.sessionUpdates) this.sessionUpdates = state.sessionUpdates;
+    if (this.mobileVault && state.sessionInvalidated) this.conversationState = null;
+    else if (this.mobileVault && state.sessionUpdates && state.sessionId) {
+      this.conversationState = { sessionId: state.sessionId, providerState: state.sessionUpdates.providerState };
+    }
     this.setReady(state.isReady);
   }
 

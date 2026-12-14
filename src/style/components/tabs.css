@@ -61,30 +61,43 @@
   color: var(--text-normal);
 }
 
-/* Per-tab close control. Hidden on desktop (right-click closes); shown on touch
-   where there is no right-click. Badge grows to a pill to fit number + ×. */
 .pocket-codex-tab-badge-close {
   display: none;
 }
 
 body.pocket-codex-mobile .pocket-codex-tab-badge {
+  flex: 0 0 auto;
   width: auto;
-  min-width: 24px;
-  padding: 0 4px;
-  gap: 3px;
+  max-width: none;
+  height: 48px;
+  padding: 0;
+  border-radius: var(--radius-m);
+  touch-action: manipulation;
+}
+
+body.pocket-codex-mobile .pocket-codex-tab-switch-label {
+  display: block;
+  box-sizing: border-box;
+  min-width: 92px;
+  max-width: 168px;
+  line-height: 44px;
+  padding-inline: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-ui-small);
 }
 
 body.pocket-codex-mobile .pocket-codex-tab-badge-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  font-size: 18px;
+  flex: 0 0 44px;
+  height: 44px;
+  border-inline-start: 1px solid var(--background-modifier-border);
+  font-size: 20px;
   line-height: 1;
   color: var(--text-muted);
-  background: var(--background-modifier-border);
 }
 
 body.pocket-codex-mobile .pocket-codex-tab-badge-close:active {

@@ -1,3 +1,5 @@
+import { Platform } from 'obsidian';
+
 import { scheduleAnimationFrame } from '../../../utils/animationFrame';
 import type { TabBarItem, TabId } from './types';
 
@@ -89,8 +91,14 @@ export class TabBar {
         stateClass,
         isTitleExpanded ? 'pocket-codex-tab-badge-expanded' : '',
       ].filter(Boolean).join(' '),
-      text: this.getBadgeLabel(item),
+      text: Platform.isMobileApp ? undefined : this.getBadgeLabel(item),
     });
+    if (Platform.isMobileApp) {
+      badgeEl.createSpan({
+        cls: 'pocket-codex-tab-switch-label',
+        text: item.index + ' · ' + (item.title.trim() || 'New chat'),
+      });
+    }
 
     // Obsidian uses aria-label for hover tooltips here; adding title causes duplicate tooltip text.
     badgeEl.setAttribute('aria-label', item.title);
@@ -106,13 +114,11 @@ export class TabBar {
     badgeEl.addEventListener('dblclick', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      this.toggleBadgeTitle(item, badgeEl);
+      if (!Platform.isMobileApp) this.toggleBadgeTitle(item, badgeEl);
     });
 
     // Right-click to close (if allowed)
     if (item.canClose) {
-      // Visible close control — shown on mobile via CSS (desktop keeps
-      // right-click + the long-press below). Tap × to close, tap number to switch.
       const closeEl = badgeEl.createSpan({ cls: 'pocket-codex-tab-badge-close', text: '×' });
       closeEl.setAttribute('aria-label', 'Close tab');
       closeEl.addEventListener('click', (e) => {
@@ -121,39 +127,11 @@ export class TabBar {
         this.callbacks.onTabClose(item.id);
       });
 
+      // On touch screens only the explicit close target closes a tab.
       badgeEl.addEventListener('contextmenu', (e) => {
         e.preventDefault();
-        this.callbacks.onTabClose(item.id);
+        if (!Platform.isMobileApp) this.callbacks.onTabClose(item.id);
       });
-
-      // Touch devices have no right-click: long-press (500ms) to close.
-      let pressTimer: number | null = null;
-      let longPressed = false;
-      const cancelPress = (): void => {
-        if (pressTimer !== null) {
-          window.clearTimeout(pressTimer);
-          pressTimer = null;
-        }
-      };
-      badgeEl.addEventListener('touchstart', () => {
-        longPressed = false;
-        pressTimer = window.setTimeout(() => {
-          longPressed = true;
-          this.callbacks.onTabClose(item.id);
-        }, 500);
-      }, { passive: true });
-      badgeEl.addEventListener('touchend', cancelPress);
-      badgeEl.addEventListener('touchmove', cancelPress);
-      badgeEl.addEventListener('touchcancel', cancelPress);
-      // Swallow the click that fires after a long-press so it doesn't also
-      // switch to the (now closing) tab. Capture phase to beat the click above.
-      badgeEl.addEventListener('click', (e) => {
-        if (longPressed) {
-          e.preventDefault();
-          e.stopPropagation();
-          longPressed = false;
-        }
-      }, true);
     }
   }
 
