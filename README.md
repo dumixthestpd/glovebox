@@ -41,3 +41,9 @@ Based on Pocket Codex (local source snapshot 7d621e82), derived from [Pocket Cod
 The Changes panel updates as you edit the proposed replacement. Strikethrough marks removals and underline marks additions. Large rewrites show the full old and new text. The same review works for selections and mobile note edits. Attachment review uses Obsidian's PDF.js loader and browser image previews. Other binary formats show metadata and a byte comparison on replacement.
 
 Tap **Revert** beside a change to undo it in the draft. Other edits remain available for review. Only accepting the draft writes it to the Vault. Glovebox handles review on the current device and uses jsdiff for character comparison. No companion plugin is required.
+
+## Vault workspaces on the Mac
+
+Glovebox dev.3 uses the open Obsidian Vault name. Under `~/Glovebox/<Vault name>/`, code runs in `workspace/<device key>/` and Codex transcripts live in `sessions/<device key>/`. Each key is stable for the same host root, paired client and Vault name. Distinct devices keep separate drafts. Two identically named Vaults sharing the same host root and client identity share a scope. Use distinct names for those Vaults.
+
+Codex runtime state lives in `~/.glovebox/<device key>/`, outside the code folder. The runtime links the daemon account’s login, configuration and skills from its CODEX_HOME or ~/.codex. A provider-specific CODEX_HOME override does not select a different account in device mode. Never sync or share this private runtime directory. Vault notes and Obsidian chat records stay on the device. Older clients use the configured host folder name. Start a new conversation after upgrading or renaming a Vault. Existing sessions stay in their original locations.

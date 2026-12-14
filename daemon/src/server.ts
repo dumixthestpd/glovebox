@@ -15,7 +15,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { prepareDelivery, stageDeviceFile } from './delivery';
-import { mobileWorkspace } from './mobileWorkspace';
+import { mobileScope } from './mobileWorkspace';
 import { authorizeClient } from './config';
 import { releaseIdleWriter } from './writer';
 import { getCodexCatalog } from './catalog';
@@ -332,7 +332,7 @@ export class PocketCodexServer {
       lastConversation: null,
     };
     if (params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler) {
-      const workspace = mobileWorkspace(this.options.vaultPath, host.clientId);
+      const { workspace, codexHome } = mobileScope(this.options.vaultPath, host.clientId, undefined, params.vaultName);
       runtime.setMobileVaultHandler(async request => {
         const args = request as { action: string; filename?: unknown; path?: string; revision?: string };
         const owner = host.ownerSocket;
@@ -352,7 +352,7 @@ export class PocketCodexServer {
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : 'File unavailable' };
         }
-      }, { workspace, attach: attachCodexProcess });
+      }, { workspace, codexHome, attach: attachCodexProcess });
     }
     this.hosts.set(host.runtimeId, host);
     this.wireRuntimeCallbacks(host);

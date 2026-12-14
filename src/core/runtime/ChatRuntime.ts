@@ -20,6 +20,7 @@ import type {
 } from './types';
 
 export interface DeviceBridge {
+  codexHome?: string;
   workspace: string;
   attach(child: ChildProcess): {
     send(line: string): void;

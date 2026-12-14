@@ -46,6 +46,8 @@ export class MobileVault {
 
   constructor(private app: App) {}
 
+  get vaultName(): string { return this.app.vault.getName(); }
+
   cancel(): void {
     this.generation++;
     this.modal?.close();

@@ -29,3 +29,18 @@ it('resets sequence numbers for each new turn but drops duplicates within a turn
     expect(chunks).toEqual([{ type: 'text', content: expected }]);
   }
 }, 1500);
+
+it('sends the open device Vault name on runtime creation', async () => {
+  const client = {
+    rpc: jest.fn().mockResolvedValue({ runtimeId: 'scope', mobileVault: true, state: {} }),
+    setQueryEventHandler: jest.fn(), setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+  };
+  const runtime = new RemoteChatRuntime({
+    client: client as never, providerId: 'codex', capabilities: {} as never,
+    mobileVault: { vaultName: 'Lab notes', call: jest.fn(), cancel: jest.fn() },
+  });
+  await runtime.ensureReady();
+  expect(client.rpc).toHaveBeenCalledWith('runtime.create', {
+    providerId: 'codex', mobileVault: true, vaultName: 'Lab notes',
+  });
+});

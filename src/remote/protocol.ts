@@ -161,6 +161,7 @@ export type ServerMessage =
 // ---------------------------------------------------------------------------
 
 export interface RuntimeCreateParams {
+  vaultName?: string;
   mobileVault?: boolean;
   providerId: string;
 }

@@ -99,7 +99,7 @@ const COMPACT_COMMAND_PATTERN = /^\/compact(\s|$)/i;
 export class RemoteChatRuntime implements ChatRuntime {
   readonly providerId: ProviderId;
 
-  private readonly mobileVault?: { call: (payload: unknown) => Promise<unknown>; cancel: () => void };
+  private readonly mobileVault?: { readonly vaultName?: string; call: (payload: unknown) => Promise<unknown>; cancel: () => void };
   private readonly client: RemoteClient;
   private readonly capabilities: ProviderCapabilities;
 
@@ -417,7 +417,9 @@ export class RemoteChatRuntime implements ChatRuntime {
     if (this.creating) return this.creating;
 
     this.creating = (async () => {
-      const params: RuntimeCreateParams = { providerId: this.providerId, mobileVault: !!this.mobileVault };
+      const params: RuntimeCreateParams = {
+        providerId: this.providerId, mobileVault: !!this.mobileVault, vaultName: this.mobileVault?.vaultName,
+      };
       const result = await this.client.rpc<RuntimeCreateResult>('runtime.create', params);
       if (this.mobileVault && !result.mobileVault) {
         void this.client.rpc('runtime.dispose', { runtimeId: result.runtimeId }).catch(() => undefined);

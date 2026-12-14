@@ -2152,9 +2152,22 @@ describe('CodexChatRuntime', () => {
     });
   });
 
+  it('preserves a missing device session and explains how to continue', async () => {
+    runtime.setMobileVaultHandler(async () => null, { workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn() });
+    runtime.syncConversationState({ sessionId: 'old', providerState: { threadId: 'old' } });
+    mockTransportRequest.mockImplementation(buildRequestHandler({
+      'thread/resume': () => { throw new Error('no rollout found for thread old'); },
+    }));
+    const chunks = await collectChunks(runtime.query(createTurn('edit')));
+    expect(chunks).toContainEqual({ type: 'error', content: expect.stringMatching(/new Glovebox chat/) });
+    expect(findCall('turn/start')).toBeUndefined();
+    expect(runtime.getSessionId()).toBe('old');
+  });
+
   it('isolates code from the device Vault and external context', async () => {
-    runtime.setMobileVaultHandler(async () => null, { workspace: '/scratch/device', attach: jest.fn() });
+    runtime.setMobileVaultHandler(async () => null, { workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn() });
     await collectChunks(runtime.query(createTurn('write code'), [], { externalContextPaths: ['/test/vault'] }));
+    expect(mockResolveLaunchSpec.mock.results.at(-1)?.value.env.CODEX_HOME).toBe('/runtime/device');
     expect(findCall('thread/start')[1]).toMatchObject({ cwd: '/scratch/device', sandbox: 'workspace-write' });
     expect(findCall('turn/start')[1]).toMatchObject({
       cwd: '/scratch/device', approvalPolicy: { granular: {

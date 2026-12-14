@@ -290,6 +290,7 @@ export class CodexChatRuntime implements ChatRuntime {
     const launchSpec = await resolveCodexAppServerLaunchSpec(this.plugin, this.providerId);
     if (this.deviceBridge) {
       if (launchSpec.target.method === 'wsl') throw new Error('Device bridge requires a native host.');
+      if (this.deviceBridge.codexHome) launchSpec.env = { ...launchSpec.env, CODEX_HOME: this.deviceBridge.codexHome };
       launchSpec.spawnCwd = this.deviceBridge.workspace;
       launchSpec.targetCwd = this.deviceBridge.workspace;
     }
@@ -497,6 +498,11 @@ export class CodexChatRuntime implements ChatRuntime {
           baseInstructions,
           experimentalRawEvents: true,
           persistExtendedHistory: true,
+        }).catch((error: unknown) => {
+          if (this.deviceBridge?.codexHome && error instanceof Error && /no rollout found|thread not found/i.test(error.message)) {
+            throw new Error('This conversation is outside the current Vault session store. Open a new Glovebox chat to continue.');
+          }
+          throw error;
         });
         threadId = resumeResult.thread.id;
         threadTargetPath = resumeResult.thread.path ?? null;
