@@ -1,0 +1,76 @@
+import { PocketCodexProviderHost } from '@/app/providers/PocketCodexProviderHost';
+import type PocketCodexPlugin from '@/main';
+
+function createPlugin(overrides: Record<string, unknown> = {}): PocketCodexPlugin {
+  return {
+    app: {},
+    settings: {},
+    storage: {},
+    manifest: { version: '1.2.3' },
+    saveSettings: jest.fn(async () => undefined),
+    loadData: jest.fn(async () => ({})),
+    saveData: jest.fn(async () => undefined),
+    normalizeModelVariantSettings: jest.fn(() => false),
+    getActiveEnvironmentVariables: jest.fn(() => 'OPENAI_API_KEY=test'),
+    getEnvironmentVariablesForScope: jest.fn(() => 'SHARED=value'),
+    applyEnvironmentVariables: jest.fn(async () => undefined),
+    applyEnvironmentVariablesBatch: jest.fn(async () => undefined),
+    getResolvedProviderCliPath: jest.fn(() => '/usr/bin/provider'),
+    getAllViews: jest.fn(() => []),
+    getView: jest.fn(() => null),
+    ...overrides,
+  } as unknown as PocketCodexPlugin;
+}
+
+describe('PocketCodexProviderHost', () => {
+  it('delegates provider capabilities without exposing plugin lifecycle APIs', async () => {
+    const trace: string[] = [];
+    const plugin = createPlugin({
+      saveSettings: jest.fn(async () => { trace.push('save'); }),
+      applyEnvironmentVariables: jest.fn(async () => { trace.push('environment'); }),
+      getResolvedProviderCliPath: jest.fn(() => {
+        trace.push('cli');
+        return '/usr/bin/codex';
+      }),
+    });
+    const host = new PocketCodexProviderHost(plugin);
+
+    await host.saveSettings();
+    await host.applyEnvironmentVariables('provider:codex', 'OPENAI_API_KEY=test');
+    await expect(host.getResolvedProviderCliPath('codex')).resolves.toBe('/usr/bin/codex');
+
+    expect(trace).toEqual(['save', 'environment', 'cli']);
+    expect('registerView' in host).toBe(false);
+    expect('addCommand' in host).toBe(false);
+  });
+
+  it('delivers provider runtime recycling to views in their existing order', async () => {
+    const trace: string[] = [];
+    const createView = (id: string) => ({
+      getTabManager: () => ({
+        recycleProviderRuntimes: async (providerId: string) => {
+          trace.push(`${id}:recycle:${providerId}`);
+        },
+      }),
+      invalidateProviderCommandCaches: (providerIds: string[]) => {
+        trace.push(`${id}:invalidate:${providerIds.join(',')}`);
+      },
+      refreshModelSelector: () => { trace.push(`${id}:refresh`); },
+    });
+    const plugin = createPlugin({
+      getAllViews: jest.fn(() => [createView('first'), createView('second')]),
+    });
+    const host = new PocketCodexProviderHost(plugin);
+
+    await host.recycleProviderRuntimes('grok');
+
+    expect(trace).toEqual([
+      'first:recycle:grok',
+      'first:invalidate:grok',
+      'first:refresh',
+      'second:recycle:grok',
+      'second:invalidate:grok',
+      'second:refresh',
+    ]);
+  });
+});

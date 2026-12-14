@@ -1,0 +1,28 @@
+/* Brand & semantic color tokens */
+.pocket-codex-container {
+  --pocket-codex-brand: #D97757;
+  --pocket-codex-brand-rgb: 217, 119, 87;
+  --pocket-codex-brand-claude: #D97757;
+  --pocket-codex-brand-claude-rgb: 217, 119, 87;
+  --pocket-codex-brand-codex: #d0d0d0;
+  --pocket-codex-brand-codex-rgb: 208, 208, 208;
+  --pocket-codex-error: #dc3545;
+  --pocket-codex-error-rgb: 220, 53, 69;
+  --pocket-codex-compact: #5bc0de;
+}
+
+body.theme-light .pocket-codex-container {
+  --pocket-codex-brand-codex: #000000;
+  --pocket-codex-brand-codex-rgb: 0, 0, 0;
+}
+
+/* Active-provider alias for single-provider surfaces. */
+.pocket-codex-container[data-provider="claude"] {
+  --pocket-codex-brand: var(--pocket-codex-brand-claude);
+  --pocket-codex-brand-rgb: var(--pocket-codex-brand-claude-rgb);
+}
+
+.pocket-codex-container[data-provider="codex"] {
+  --pocket-codex-brand: var(--pocket-codex-brand-codex);
+  --pocket-codex-brand-rgb: var(--pocket-codex-brand-codex-rgb);
+}

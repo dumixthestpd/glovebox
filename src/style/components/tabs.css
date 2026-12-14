@@ -1,0 +1,137 @@
+.pocket-codex-tab-bar-container {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pocket-codex-tab-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.pocket-codex-tab-badges::-webkit-scrollbar {
+  display: none;
+}
+
+.pocket-codex-tab-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  max-width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0;
+  border-radius: 4px;
+  border: 2px solid var(--background-modifier-border);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: var(--background-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.pocket-codex-tab-badge-expanded {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  width: auto;
+  max-width: none;
+  padding: 0 8px;
+}
+
+.pocket-codex-tab-badge:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+/* Per-tab close control. Hidden on desktop (right-click closes); shown on touch
+   where there is no right-click. Badge grows to a pill to fit number + ×. */
+.pocket-codex-tab-badge-close {
+  display: none;
+}
+
+body.pocket-codex-mobile .pocket-codex-tab-badge {
+  width: auto;
+  min-width: 24px;
+  padding: 0 4px;
+  gap: 3px;
+}
+
+body.pocket-codex-mobile .pocket-codex-tab-badge-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--background-modifier-border);
+}
+
+body.pocket-codex-mobile .pocket-codex-tab-badge-close:active {
+  background: var(--background-modifier-error);
+  color: var(--text-on-accent);
+}
+
+.pocket-codex-tab-badge-active {
+  border-color: var(--interactive-accent);
+  color: var(--text-normal);
+}
+
+.pocket-codex-tab-badge-streaming {
+  border-color: var(--pocket-codex-brand, #da7756);
+}
+
+.pocket-codex-tab-badge-streaming[data-provider="claude"] {
+  border-color: var(--pocket-codex-brand-claude, #D97757);
+}
+
+.pocket-codex-tab-badge-streaming[data-provider="codex"] {
+  border-color: var(--pocket-codex-brand-codex, #d0d0d0);
+}
+
+
+
+.pocket-codex-tab-badge-attention {
+  border-color: var(--text-error);
+}
+
+.pocket-codex-tab-badge-idle {
+  border-color: var(--background-modifier-border);
+}
+
+.pocket-codex-tab-content-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pocket-codex-tab-content {
+  position: relative; /* For scroll-to-bottom button positioning */
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}

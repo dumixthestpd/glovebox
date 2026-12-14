@@ -1,0 +1,50 @@
+/* Accessibility - Focus Visible Styles */
+
+/* outline + offset + border-radius */
+.pocket-codex-tool-header:focus-visible,
+.pocket-codex-thinking-header:focus-visible,
+.pocket-codex-subagent-header:focus-visible,
+.pocket-codex-input-nav-btn:focus-visible,
+.pocket-codex-model-btn:focus-visible,
+.pocket-codex-thinking-current:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* outline + offset only */
+.pocket-codex-action-btn:focus-visible,
+.pocket-codex-toggle-switch:focus-visible,
+.pocket-codex-context-chip-main:focus-visible,
+.pocket-codex-context-chip-remove:focus-visible,
+.pocket-codex-context-more:focus-visible,
+.pocket-codex-image-modal-close:focus-visible,
+.pocket-codex-approved-remove-btn:focus-visible,
+.pocket-codex-save-env-btn:focus-visible,
+.pocket-codex-restore-snippet-btn:focus-visible,
+.pocket-codex-edit-snippet-btn:focus-visible,
+.pocket-codex-delete-snippet-btn:focus-visible,
+.pocket-codex-cancel-btn:focus-visible,
+.pocket-codex-save-btn:focus-visible,
+.pocket-codex-code-lang-label:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.pocket-codex-inline-preview-action:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pocket-codex-inline-spinner {
+    animation: none;
+  }
+}
+
+/* outline + negative offset + border-radius */
+.pocket-codex-history-item-content:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}

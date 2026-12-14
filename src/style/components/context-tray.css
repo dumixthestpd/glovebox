@@ -1,0 +1,160 @@
+/* Composer context tray */
+.pocket-codex-context-row {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 8px 0;
+}
+
+.pocket-codex-context-row.has-content {
+  display: flex;
+}
+
+.pocket-codex-context-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+  max-width: min(200px, 100%);
+  height: 24px;
+  padding: 3px 6px 3px 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.pocket-codex-context-chip:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pocket-codex-context-chip-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  text-align: start;
+  box-shadow: none;
+}
+
+/* Obsidian applies a button surface to clickable note and image labels. */
+.pocket-codex-context-chip > button.pocket-codex-context-chip-main,
+.pocket-codex-context-chip > button.pocket-codex-context-chip-main:hover,
+.pocket-codex-context-chip > button.pocket-codex-context-chip-main:focus,
+.pocket-codex-context-chip > button.pocket-codex-context-chip-main:active {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.pocket-codex-context-chip-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  color: var(--text-muted);
+}
+
+.pocket-codex-context-chip-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pocket-codex-context-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pocket-codex-context-chip-remove {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.pocket-codex-context-chip > button.pocket-codex-context-chip-remove,
+.pocket-codex-context-chip > button.pocket-codex-context-chip-remove:focus,
+.pocket-codex-context-chip > button.pocket-codex-context-chip-remove:active {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  background-image: none;
+  box-shadow: none;
+}
+
+.pocket-codex-context-chip > button.pocket-codex-context-chip-remove:hover {
+  border: 0;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  box-shadow: none;
+}
+
+.pocket-codex-context-chip--overflow-hidden {
+  display: none;
+}
+
+.pocket-codex-context-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-primary);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.pocket-codex-context-more:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  box-shadow: none;
+}

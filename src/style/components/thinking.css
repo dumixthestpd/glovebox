@@ -1,0 +1,88 @@
+.pocket-codex-thinking {
+  color: var(--pocket-codex-brand);
+  font-style: italic;
+  padding: 4px 0;
+  text-align: start;
+  animation: thinking-pulse 1.5s ease-in-out infinite;
+}
+
+.pocket-codex-thinking.pocket-codex-thinking--compact {
+  color: var(--pocket-codex-compact);
+}
+
+.pocket-codex-thinking-hint {
+  color: var(--text-muted);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.pocket-codex-thinking-block {
+  margin: 8px 0;
+}
+
+.pocket-codex-text-block+.pocket-codex-thinking-block {
+  margin-top: 8px;
+}
+
+.pocket-codex-thinking-block+.pocket-codex-text-block {
+  margin-top: 8px;
+}
+
+.pocket-codex-thinking-block+.pocket-codex-tool-call {
+  margin-top: 8px;
+}
+
+.pocket-codex-tool-call+.pocket-codex-thinking-block {
+  margin-top: 8px;
+}
+
+.pocket-codex-thinking-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.pocket-codex-thinking-label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--pocket-codex-brand);
+}
+
+/* Thinking block content - tree-branch style */
+.pocket-codex-thinking-content {
+  padding: 4px 0;
+  padding-inline-start: 24px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  max-height: 400px;
+  overflow-y: auto;
+  border-inline-start: 2px solid var(--background-modifier-border);
+  margin-inline-start: 7px;
+}
+
+.pocket-codex-thinking-content p {
+  margin: 0 0 8px 0;
+}
+
+.pocket-codex-thinking-content p:last-child {
+  margin-bottom: 0;
+}
+
+.pocket-codex-thinking-content .pocket-codex-code-wrapper {
+  margin: 8px 0;
+}
+
+.pocket-codex-thinking-content .pocket-codex-code-wrapper pre {
+  padding: 8px 10px;
+  border-radius: 4px;
+}
+
+.pocket-codex-thinking-content code {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+}

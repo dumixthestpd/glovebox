@@ -1,0 +1,27 @@
+.pocket-codex-container--theme-native {
+  /* Right-side themes can remap secondary; the ribbon token retains their sidebar surface. */
+  background-color: var(--ribbon-background, var(--background-primary-alt, var(--background-secondary)));
+  font-family: var(--font-interface);
+}
+
+.pocket-codex-container--theme-native .pocket-codex-message-content {
+  color: var(--nav-item-color, var(--text-muted));
+  font-size: var(--font-ui-small, 13px);
+}
+
+.pocket-codex-container--theme-native .pocket-codex-message-user {
+  align-self: flex-end;
+  padding: 0;
+  /* Breathing room between the prompt text and its own right-hand rule. */
+  padding-inline-end: 8px;
+  background: transparent;
+  border-radius: 0;
+  border-inline-end: 1px solid var(--text-faint);
+  font-weight: 500;
+  text-align: end;
+}
+
+.pocket-codex-container--theme-native .pocket-codex-input-wrapper textarea.pocket-codex-input {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small, 13px);
+}

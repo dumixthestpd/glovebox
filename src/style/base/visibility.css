@@ -1,0 +1,15 @@
+/*
+ * Visibility utilities are imported late so they can override component display
+ * defaults without importance flags.
+ */
+.pocket-codex-hidden.pocket-codex-hidden {
+  display: none;
+}
+
+.pocket-codex-visible-block.pocket-codex-visible-block {
+  display: block;
+}
+
+.pocket-codex-visible-flex.pocket-codex-visible-flex {
+  display: flex;
+}

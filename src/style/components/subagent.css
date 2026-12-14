@@ -1,0 +1,248 @@
+.pocket-codex-subagent-list {
+  margin: 8px 0;
+}
+
+.pocket-codex-text-block+.pocket-codex-subagent-list {
+  margin-top: 8px;
+}
+
+.pocket-codex-subagent-list+.pocket-codex-text-block {
+  margin-top: 8px;
+}
+
+.pocket-codex-tool-call+.pocket-codex-subagent-list {
+  margin-top: 8px;
+}
+
+.pocket-codex-subagent-list+.pocket-codex-tool-call {
+  margin-top: 8px;
+}
+
+.pocket-codex-subagent-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.pocket-codex-subagent-icon {
+  display: flex;
+  align-items: center;
+  color: var(--interactive-accent);
+  flex-shrink: 0;
+}
+
+.pocket-codex-subagent-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pocket-codex-subagent-label {
+  flex: 1;
+  font-family: var(--font-monospace);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-normal);
+}
+
+.pocket-codex-subagent-status {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pocket-codex-subagent-status svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pocket-codex-subagent-status.status-running {
+  color: var(--text-accent);
+}
+
+.pocket-codex-subagent-status.status-completed {
+  color: var(--color-green);
+}
+
+.pocket-codex-subagent-status.status-error {
+  color: var(--color-red);
+}
+
+.pocket-codex-subagent-content {
+  padding: 4px 0;
+  padding-inline-start: 16px;
+  margin-inline-start: 7px;
+  border-inline-start: 2px solid var(--background-modifier-border);
+}
+
+.pocket-codex-subagent-section {
+  margin: 2px 0 6px;
+}
+
+.pocket-codex-subagent-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.pocket-codex-subagent-section-header:hover {
+  color: var(--text-normal);
+}
+
+.pocket-codex-subagent-section-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.pocket-codex-subagent-section-body {
+  padding-inline-start: 6px;
+}
+
+.pocket-codex-subagent-prompt-text,
+.pocket-codex-subagent-result-output {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.pocket-codex-subagent-result-output {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.pocket-codex-subagent-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pocket-codex-subagent-tool-item {
+  display: block;
+}
+
+.pocket-codex-subagent-tool-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  overflow: hidden;
+  padding: 2px 0;
+}
+
+.pocket-codex-subagent-tool-header:hover {
+  opacity: 0.85;
+}
+
+.pocket-codex-subagent-tool-icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-accent);
+  flex-shrink: 0;
+}
+
+.pocket-codex-subagent-tool-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pocket-codex-subagent-tool-name {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  color: var(--text-normal);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pocket-codex-subagent-tool-summary {
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.pocket-codex-subagent-tool-status {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.pocket-codex-subagent-tool-status svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pocket-codex-subagent-tool-status.status-running {
+  color: var(--text-accent);
+}
+
+.pocket-codex-subagent-tool-status.status-completed {
+  color: var(--color-green);
+}
+
+.pocket-codex-subagent-tool-status.status-error,
+.pocket-codex-subagent-tool-status.status-blocked {
+  color: var(--color-red);
+}
+
+.pocket-codex-subagent-tool-content {
+  padding: 2px 0 2px 16px;
+}
+
+.pocket-codex-subagent-tool-empty {
+  color: var(--text-faint);
+  font-style: italic;
+  font-family: var(--font-monospace);
+  font-size: 12px;
+  padding: 2px 0;
+}
+
+.pocket-codex-subagent-status-text {
+  font-size: 11px;
+  font-family: var(--font-monospace);
+  color: var(--text-muted);
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+}
+
+.pocket-codex-subagent-list.async .pocket-codex-subagent-icon {
+  color: var(--interactive-accent);
+}
+
+.pocket-codex-subagent-list.async.pending .pocket-codex-subagent-status-text {
+  color: var(--text-muted);
+}
+
+.pocket-codex-subagent-list.async.running .pocket-codex-subagent-status-text {
+  color: var(--text-accent);
+}
+
+.pocket-codex-subagent-list.async.awaiting .pocket-codex-subagent-status-text {
+  color: var(--color-yellow);
+}
+
+.pocket-codex-subagent-list.async.completed .pocket-codex-subagent-status-text {
+  color: var(--color-green);
+}
+
+.pocket-codex-subagent-list.async.error .pocket-codex-subagent-status-text {
+  color: var(--color-red);
+}
+
+.pocket-codex-subagent-list.async.orphaned .pocket-codex-subagent-status-text {
+  color: var(--color-orange);
+}

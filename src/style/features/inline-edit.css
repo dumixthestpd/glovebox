@@ -1,0 +1,298 @@
+/* Inline Edit (CM6 decorations) */
+
+/* Selection highlight (shared by inline edit and chat) */
+.cm-line .pocket-codex-selection-highlight,
+.pocket-codex-selection-highlight.pocket-codex-selection-highlight {
+  background: var(--text-selection);
+  border-radius: 2px;
+  padding: 3px 0;
+  margin: -3px 0;
+}
+
+/* Preview mode selection highlight via CSS Custom Highlight API */
+::highlight(pocket-codex-selection) {
+  background: var(--text-selection);
+}
+
+/* CM6 widget container - ensure transparent background */
+.markdown-source-view.mod-cm6 .cm-widgetBuffer,
+.markdown-source-view.mod-cm6 .cm-line.pocket-codex-inline-input-line {
+  background: transparent;
+}
+
+/* Input container - fully transparent */
+.pocket-codex-inline-input-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 2px 0;
+  background: transparent;
+}
+
+/* Input wrapper - contains input and spinner */
+.pocket-codex-inline-input-wrap {
+  flex: 1;
+  position: relative;
+  background: transparent;
+  overflow: visible;
+}
+
+/* Input - fully transparent */
+.pocket-codex-inline-input-wrap input.pocket-codex-inline-input {
+  width: 100%;
+  padding: 4px 8px;
+  padding-inline-end: 30px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--background-modifier-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-normal);
+  font-family: var(--font-interface, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: var(--font-ui-small, 13px);
+}
+
+.pocket-codex-inline-input-wrap input.pocket-codex-inline-input:focus,
+.pocket-codex-inline-input-wrap input.pocket-codex-inline-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.pocket-codex-inline-input-wrap input.pocket-codex-inline-input::placeholder {
+  color: var(--text-faint);
+}
+
+.pocket-codex-inline-input-wrap input.pocket-codex-inline-input:disabled {
+  opacity: 0.6;
+}
+
+/* Spinner - inside input box on end side */
+.pocket-codex-inline-spinner {
+  position: absolute;
+  inset-inline-end: 8px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid var(--background-modifier-border);
+  border-top-color: var(--pocket-codex-brand);
+  border-radius: 50%;
+  box-sizing: border-box;
+  animation: pocket-codex-spin 0.8s linear infinite;
+}
+
+/* Agent reply - shown when agent asks clarifying question */
+.pocket-codex-inline-agent-reply {
+  padding: 8px;
+  margin-bottom: 4px;
+  background: transparent;
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--background-modifier-border);
+  border-radius: 8px;
+  font-family: var(--font-interface, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-x: auto;
+  word-wrap: break-word;
+}
+
+.pocket-codex-inline-agent-reply > :first-child,
+.pocket-codex-inline-diff-preview-body > :first-child {
+  margin-top: 0;
+}
+
+.pocket-codex-inline-agent-reply > :last-child,
+.pocket-codex-inline-diff-preview-body > :last-child {
+  margin-bottom: 0;
+}
+
+.pocket-codex-inline-diff-preview {
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  overflow: hidden;
+}
+
+.pocket-codex-inline-diff-preview-body {
+  font-family: var(--font-text);
+  font-size: var(--font-text-size);
+  line-height: var(--line-height-normal);
+  overflow-x: auto;
+  --p-spacing: 0.4rem;
+  --heading-spacing: 0.5rem;
+}
+
+.pocket-codex-inline-diff-preview img {
+  max-width: 100%;
+  height: auto;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered p {
+  margin: 0 0 6px;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered p:last-child {
+  margin-bottom: 0;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered h1,
+.pocket-codex-inline-diff-preview .markdown-rendered h2,
+.pocket-codex-inline-diff-preview .markdown-rendered h3,
+.pocket-codex-inline-diff-preview .markdown-rendered h4,
+.pocket-codex-inline-diff-preview .markdown-rendered h5,
+.pocket-codex-inline-diff-preview .markdown-rendered h6 {
+  margin: 0 0 6px;
+  line-height: 1.25;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered h1:first-child,
+.pocket-codex-inline-diff-preview .markdown-rendered h2:first-child,
+.pocket-codex-inline-diff-preview .markdown-rendered h3:first-child,
+.pocket-codex-inline-diff-preview .markdown-rendered h4:first-child,
+.pocket-codex-inline-diff-preview .markdown-rendered h5:first-child,
+.pocket-codex-inline-diff-preview .markdown-rendered h6:first-child {
+  margin-top: 0;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered ul,
+.pocket-codex-inline-diff-preview .markdown-rendered ol {
+  margin: 2px 0 8px;
+  padding-inline-start: 1.5em;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered li {
+  margin: 2px 0;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered li > p {
+  margin: 0;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered pre,
+.pocket-codex-inline-diff-preview .markdown-rendered table,
+.pocket-codex-inline-diff-preview .markdown-rendered blockquote {
+  margin: 2px 0 8px;
+}
+
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h1,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h2,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h3,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h4,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h5,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-h6,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-p,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-ul,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-ol,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-pre,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-table,
+.pocket-codex-inline-diff-preview .markdown-rendered .el-blockquote {
+  margin-block-start: 0;
+  margin-block-end: 6px;
+}
+
+.pocket-codex-inline-markdown-fallback {
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.pocket-codex-diff-block {
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.pocket-codex-diff-block + .pocket-codex-diff-block {
+  margin-top: 2px;
+}
+
+.pocket-codex-diff-block > :first-child {
+  margin-top: 0;
+}
+
+.pocket-codex-diff-block > :last-child {
+  margin-bottom: 0;
+}
+
+.pocket-codex-diff-del:not(.pocket-codex-diff-block) {
+  background: rgba(255, 80, 80, 0.2);
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.pocket-codex-diff-ins:not(.pocket-codex-diff-block) {
+  background: rgba(80, 200, 80, 0.2);
+}
+
+.pocket-codex-diff-block.pocket-codex-diff-del {
+  background: rgba(255, 80, 80, 0.14);
+  color: var(--text-muted);
+}
+
+.pocket-codex-diff-block.pocket-codex-diff-ins {
+  background: rgba(80, 200, 80, 0.14);
+}
+
+.pocket-codex-inline-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.pocket-codex-inline-preview-actions button.pocket-codex-inline-preview-action {
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-family: var(--font-interface, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.pocket-codex-inline-preview-actions button.pocket-codex-inline-preview-action:hover {
+  background: var(--background-modifier-hover);
+}
+
+.pocket-codex-inline-preview-actions button.pocket-codex-inline-preview-action.reject {
+  color: var(--color-red);
+}
+
+.pocket-codex-inline-preview-actions button.pocket-codex-inline-preview-action.accept {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.pocket-codex-inline-preview-actions button.pocket-codex-inline-preview-action.accept:hover {
+  background: var(--interactive-accent-hover);
+}
+
+.pocket-codex-selection-review > div:not(.modal-button-container) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--size-4-3);
+  background: var(--background-secondary);
+}
+
+.pocket-codex-selection-review textarea {
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+
+.pocket-codex-attachment-preview {
+  display: block;
+  max-height: 39vh;
+  object-fit: contain;
+  margin: var(--size-4-2) auto;
+}

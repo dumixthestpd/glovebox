@@ -1,0 +1,188 @@
+/* @ Mention dropdown */
+.pocket-codex-mention-dropdown {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  margin-bottom: 4px;
+  background: var(--background-secondary);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 1000;
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.pocket-codex-mention-dropdown.visible {
+  display: block;
+}
+
+/* Fixed positioning for inline editor */
+.pocket-codex-mention-dropdown-fixed {
+  position: fixed;
+  bottom: var(--pocket-codex-fixed-dropdown-bottom);
+  left: var(--pocket-codex-fixed-dropdown-left);
+  right: auto;
+  width: var(--pocket-codex-fixed-dropdown-width);
+  z-index: 10001;
+}
+
+.pocket-codex-mention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.pocket-codex-mention-item:hover,
+.pocket-codex-mention-item.selected {
+  background: var(--background-modifier-hover);
+}
+
+.pocket-codex-mention-icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.pocket-codex-mention-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pocket-codex-mention-path {
+  font-size: 13px;
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pocket-codex-mention-empty {
+  padding: 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* Scrollbar for mention dropdown */
+.pocket-codex-mention-dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pocket-codex-mention-dropdown::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pocket-codex-mention-dropdown::-webkit-scrollbar-thumb {
+  background: var(--background-modifier-border);
+  border-radius: 3px;
+}
+
+/* MCP items in @-mention dropdown */
+.pocket-codex-mention-item.mcp-server .pocket-codex-mention-icon {
+  color: var(--interactive-accent);
+}
+
+.pocket-codex-mention-item.vault-folder .pocket-codex-mention-icon {
+  color: var(--text-muted);
+}
+
+.pocket-codex-mention-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pocket-codex-mention-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--interactive-accent);
+}
+
+.pocket-codex-mention-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Context file items in @-mention dropdown */
+.pocket-codex-mention-item.context-file .pocket-codex-mention-icon {
+  color: var(--pocket-codex-brand);
+}
+
+.pocket-codex-mention-item.context-file .pocket-codex-mention-text {
+  flex-direction: row;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pocket-codex-mention-item.context-file .pocket-codex-mention-name-context {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Context folder filter items in @-mention dropdown */
+.pocket-codex-mention-item.context-folder .pocket-codex-mention-icon {
+  color: var(--text-muted);
+}
+
+.pocket-codex-mention-name-folder {
+  color: var(--text-normal);
+  font-weight: 500;
+}
+
+.pocket-codex-mention-name-context {
+  color: var(--text-normal);
+}
+
+/* Agent folder items in @-mention dropdown */
+.pocket-codex-mention-item.agent-folder .pocket-codex-mention-icon {
+  color: var(--link-color);
+}
+
+.pocket-codex-mention-name-agent-folder {
+  color: var(--link-color);
+  font-weight: 600;
+}
+
+/* Agent items in @-mention dropdown (inside @Agents/) */
+.pocket-codex-mention-item.agent .pocket-codex-mention-icon {
+  color: var(--link-color);
+}
+
+.pocket-codex-mention-item.agent .pocket-codex-mention-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.pocket-codex-mention-item.agent .pocket-codex-mention-name-agent {
+  color: var(--text-normal);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.pocket-codex-mention-item.agent .pocket-codex-mention-agent-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}

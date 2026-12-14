@@ -1,0 +1,77 @@
+/*
+ * iPad side-by-side dock — see features/chat/ui/mobileDock.ts.
+ *
+ * Tablet only. Obsidian's right sidebar slides over the editor on mobile and
+ * never pins; here we override the *actual* drawer + root elements (marked by
+ * MobileDock) so the drawer becomes a fixed-width right column and the editor
+ * shrinks to sit beside it. Width is tunable via --pocket-codex-dock-width.
+ */
+body.pocket-codex-ipad-docked {
+  --pocket-codex-dock-width: 46vw;
+}
+
+/* Dock the right drawer: stop the slide-over transform, fix it to a flush
+   column (no rounded corners / shadow / inset — those are the leftover
+   "floating popup" look). */
+body.pocket-codex-ipad-docked.is-tablet .pocket-codex-dock-drawer {
+  transform: none !important;
+  width: var(--pocket-codex-dock-width) !important;
+  min-width: var(--pocket-codex-dock-width) !important;
+  max-width: var(--pocket-codex-dock-width) !important;
+  left: auto !important;
+  right: 0 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+/* Flatten any rounded/elevated inner container Obsidian gives the mobile drawer. */
+body.pocket-codex-ipad-docked.is-tablet .pocket-codex-dock-drawer > * {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Draggable divider between editor and dock; positioned at the boundary. */
+.pocket-codex-dock-handle {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  right: var(--pocket-codex-dock-width, 46vw);
+  width: 18px;
+  transform: translateX(50%);
+  z-index: 30;
+  cursor: col-resize;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pocket-codex-dock-handle::before {
+  content: '';
+  width: 4px;
+  height: 52px;
+  border-radius: 2px;
+  background: var(--background-modifier-border);
+}
+
+.pocket-codex-dock-handle:active::before {
+  background: var(--interactive-accent);
+}
+
+/* Make room: shrink the editor area to the remaining width (handles both
+   flex-child and positioned layouts). */
+body.pocket-codex-ipad-docked.is-tablet .pocket-codex-dock-root {
+  flex: 1 1 calc(100vw - var(--pocket-codex-dock-width)) !important;
+  width: calc(100vw - var(--pocket-codex-dock-width)) !important;
+  max-width: calc(100vw - var(--pocket-codex-dock-width)) !important;
+  left: 0 !important;
+  right: auto !important;
+}
+
+/* Kill the dimming scrim so the editor stays interactive beside the chat. */
+body.pocket-codex-ipad-docked.is-tablet .workspace-drawer-backdrop {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

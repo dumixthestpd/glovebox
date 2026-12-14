@@ -1,0 +1,294 @@
+/* Messages wrapper (for scroll-to-bottom button positioning) */
+.pocket-codex-messages-wrapper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.pocket-codex-messages {
+  flex: 1;
+  overflow-y: auto;
+  /* Right gutter keeps message content (and the theme-native prompt rule) off
+     the 6px scrollbar, which content would otherwise sit flush against. */
+  padding: 12px 12px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Focusable messages panel for vim-style navigation */
+.pocket-codex-messages-focusable:focus {
+  outline: none;
+}
+
+/* Welcome message - claude.ai style */
+.pocket-codex-welcome {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px;
+  min-height: 200px;
+}
+
+.pocket-codex-welcome-text {
+  font-family: 'Copernicus', 'Tiempos Headline', 'Tiempos', Georgia, 'Times New Roman', serif;
+  font-size: 28px;
+  font-weight: 300;
+  color: var(--text-muted);
+  letter-spacing: -0.01em;
+}
+
+.pocket-codex-message {
+  padding: 10px 14px;
+  border-radius: 8px;
+  max-width: 95%;
+  word-wrap: break-word;
+}
+
+.pocket-codex-message-user {
+  position: relative;
+  background: rgba(0, 0, 0, 0.3);
+  align-self: flex-end;
+  border-end-end-radius: 4px;
+}
+
+/* Text selection in user messages - visible highlight */
+.pocket-codex-message-user ::selection {
+  background: rgba(255, 255, 255, 0.35);
+  color: inherit;
+}
+
+.pocket-codex-message-assistant {
+  background: transparent;
+  align-self: stretch;
+  width: 100%;
+  max-width: 100%;
+  border-end-start-radius: 4px;
+  text-align: start;
+}
+
+.pocket-codex-message-content {
+  line-height: 1.5;
+  user-select: text;
+  -webkit-user-select: text;
+  unicode-bidi: plaintext; /* Proper BiDi text handling for mixed RTL/LTR */
+}
+
+.pocket-codex-interrupted {
+  color: #d45d5d;
+}
+
+.pocket-codex-interrupted-hint {
+  color: var(--text-muted);
+}
+
+.pocket-codex-text-block {
+  position: relative;
+  margin: 0;
+}
+
+.pocket-codex-text-copy-btn {
+  position: absolute;
+  bottom: 0;
+  inset-inline-end: 0;
+  border: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pocket-codex-text-copy-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pocket-codex-text-block:hover .pocket-codex-text-copy-btn {
+  opacity: 1;
+}
+
+.pocket-codex-text-copy-btn:hover {
+  color: var(--text-normal);
+}
+
+.pocket-codex-text-copy-btn.copied {
+  color: var(--text-accent);
+  font-size: 11px;
+  font-family: var(--font-monospace);
+}
+
+.pocket-codex-text-block+.pocket-codex-tool-call {
+  margin-top: 8px;
+}
+
+.pocket-codex-tool-call+.pocket-codex-text-block {
+  margin-top: 8px;
+}
+
+.pocket-codex-message-content p {
+  margin: 0 0 8px 0;
+}
+
+.pocket-codex-message-content p:last-child {
+  margin-bottom: 0;
+}
+
+.pocket-codex-message-content ul,
+.pocket-codex-message-content ol {
+  margin: 8px 0;
+  padding-inline-start: 20px;
+}
+
+/* Full-width tables */
+.pocket-codex-message-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+
+.pocket-codex-message-content th,
+.pocket-codex-message-content td {
+  border: 1px solid var(--background-modifier-border);
+  padding: 6px 10px;
+  text-align: start;
+}
+
+.pocket-codex-message-content th {
+  background: var(--background-secondary);
+  font-weight: 600;
+}
+
+.pocket-codex-message-content tr:hover {
+  background: var(--background-secondary-alt);
+}
+
+.pocket-codex-messages::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pocket-codex-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pocket-codex-messages::-webkit-scrollbar-thumb {
+  background: var(--background-modifier-border);
+  border-radius: 3px;
+}
+
+.pocket-codex-messages::-webkit-scrollbar-thumb:hover {
+  background: var(--background-modifier-border-hover);
+}
+
+/* Response duration footer - styled as another line of content */
+.pocket-codex-response-footer {
+  margin-top: 8px;
+}
+
+.pocket-codex-baked-duration {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-style: italic;
+}
+
+/* Action buttons toolbar below user messages */
+.pocket-codex-user-msg-actions {
+  position: absolute;
+  bottom: -20px;
+  right: 0;
+  display: flex;
+  gap: 12px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 1;
+}
+
+.pocket-codex-message-user:hover .pocket-codex-user-msg-actions {
+  opacity: 1;
+}
+
+.pocket-codex-user-msg-actions span {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  transition: color 0.15s;
+}
+
+.pocket-codex-user-msg-actions span svg {
+  width: 16px;
+  height: 16px;
+}
+
+.pocket-codex-user-msg-actions span:hover {
+  color: var(--text-normal);
+}
+
+.pocket-codex-user-msg-actions span.copied {
+  color: var(--text-accent);
+  font-size: 11px;
+  font-family: var(--font-monospace);
+}
+
+/* Compact boundary indicator */
+.pocket-codex-compact-boundary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.pocket-codex-compact-boundary::before,
+.pocket-codex-compact-boundary::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--background-modifier-border);
+}
+
+.pocket-codex-compact-boundary-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pocket-codex-tab-hydration {
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.pocket-codex-tab-hydration-loading::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid var(--background-modifier-border);
+  border-top-color: var(--interactive-accent);
+  border-radius: 50%;
+  animation: pocket-codex-spin 0.8s linear infinite;
+  vertical-align: -2px;
+}
+
+.pocket-codex-tab-hydration-error {
+  max-width: 420px;
+  color: var(--text-error, var(--pocket-codex-error));
+}

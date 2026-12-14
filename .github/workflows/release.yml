@@ -1,0 +1,27 @@
+name: Build Glovebox
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm test -- --runInBand
+      - run: npm run build && npm run build:daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glovebox
+          path: |
+            main.js
+            manifest.json
+            styles.css
+            daemon/dist/pocket-codexd.cjs
+            LICENSE
+            daemon/vendor/remodex/LICENSE
+            daemon/vendor/remodex/README.md

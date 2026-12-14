@@ -1,0 +1,133 @@
+/* Drop overlay - inside input wrapper */
+.pocket-codex-drop-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(var(--pocket-codex-brand-rgb), 0.08);
+  border: 2px dashed var(--pocket-codex-brand);
+  border-radius: 6px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  pointer-events: none;
+}
+
+.pocket-codex-drop-overlay.visible {
+  display: flex;
+}
+
+.pocket-codex-drop-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--pocket-codex-brand);
+}
+
+.pocket-codex-drop-content svg {
+  opacity: 0.7;
+}
+
+.pocket-codex-drop-content span {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Images in Messages (displayed above user bubble) */
+
+/* Images container - right-aligned above user message */
+.pocket-codex-message-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-bottom: 6px;
+  padding-right: 4px;
+}
+
+/* Individual image in message - standardized size */
+.pocket-codex-message-image {
+  width: 120px;
+  height: 120px;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.pocket-codex-message-image:hover {
+  transform: scale(1.03);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.pocket-codex-message-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* The context row is display:none until it has content, which hides the mobile
+   attach button living inside it. Keep the row visible on mobile so the
+   paperclip is always reachable. Obsidian sets `is-tablet` (not `is-mobile`) on
+   iPad, so match all three mobile body classes. */
+body.pocket-codex-mobile .pocket-codex-context-row,
+body.is-mobile .pocket-codex-context-row,
+body.is-tablet .pocket-codex-context-row,
+body.is-phone .pocket-codex-context-row {
+  display: flex !important;
+}
+
+/* The attach button now ships on every platform; keep its row open even when
+   it holds no chips so the button stays reachable (desktop included). */
+.pocket-codex-context-row.pocket-codex-has-attach-button {
+  display: flex;
+}
+
+/* Mobile-only attach button: opens the native photo/file picker since touch
+   devices have no clipboard-image paste or drag-drop into the input. */
+.pocket-codex-image-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 6px 0 0;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 12px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pocket-codex-image-attach-btn:active {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.pocket-codex-image-attach-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* The attach button lives in the context row above the textarea, which is easy
+   to overlook on a phone/tablet. Make it a prominent accent button on mobile. */
+body.pocket-codex-mobile .pocket-codex-image-attach-btn {
+  width: 40px;
+  height: 40px;
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+}
+
+body.pocket-codex-mobile .pocket-codex-image-attach-btn svg {
+  width: 22px;
+  height: 22px;
+}

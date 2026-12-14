@@ -1,0 +1,31 @@
+import type { QueryEvent } from '@/remote/protocol';
+import { RemoteChatRuntime } from '@/remote/RemoteChatRuntime';
+
+it('resets sequence numbers for each new turn but drops duplicates within a turn', async () => {
+  let deliver: (seq: number, ev: QueryEvent) => void;
+  let turn = 0;
+  const client = {
+    setQueryEventHandler: (_: string, handler: typeof deliver) => { deliver = handler; },
+    setRuntimeEventHandler: jest.fn(),
+    setCallbackHandler: jest.fn(),
+    rpc: async (method: string) => {
+      if (method === 'runtime.create') return { runtimeId: 'lab', state: {} };
+      if (method === 'runtime.query') {
+        const event: QueryEvent = { k: 'chunk', chunk: { type: 'text', content: String(++turn) } };
+        deliver(1, event);
+        deliver(1, event);
+        deliver(2, { k: 'end' });
+      }
+      return {};
+    },
+  };
+  const runtime = new RemoteChatRuntime({
+    client: client as never, providerId: 'codex', capabilities: {} as never,
+  });
+  for (const expected of ['1', '2', '3']) {
+    const chunks = [];
+    const request = runtime.prepareTurn({ text: 'review' } as never);
+    for await (const chunk of runtime.query(request)) chunks.push(chunk);
+    expect(chunks).toEqual([{ type: 'text', content: expected }]);
+  }
+}, 1500);

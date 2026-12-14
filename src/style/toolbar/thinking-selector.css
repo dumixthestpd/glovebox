@@ -1,0 +1,83 @@
+/* Thinking selector (effort for adaptive models, token budget for custom) */
+.pocket-codex-thinking-selector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Effort / budget container (shared layout) */
+.pocket-codex-thinking-effort,
+.pocket-codex-thinking-budget {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pocket-codex-thinking-label-text {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.pocket-codex-thinking-gears {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+
+/* Current selection (visible when collapsed) */
+.pocket-codex-thinking-current {
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--pocket-codex-brand);
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 3px;
+  white-space: nowrap;
+  background: transparent;
+}
+
+/* Options container - expands vertically upward */
+.pocket-codex-thinking-options {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  padding: 4px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+}
+
+/* Expand on hover */
+.pocket-codex-thinking-gears:hover .pocket-codex-thinking-options {
+  opacity: 1;
+  visibility: visible;
+}
+
+.pocket-codex-thinking-gear {
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background 0.1s ease, color 0.1s ease;
+  white-space: nowrap;
+}
+
+.pocket-codex-thinking-gear:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.pocket-codex-thinking-gear.selected {
+  background: rgba(var(--pocket-codex-brand-rgb), 0.15);
+  color: var(--pocket-codex-brand);
+  font-weight: 500;
+}
