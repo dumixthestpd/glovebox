@@ -16,7 +16,7 @@ jest.mock('obsidian', () => ({
         if (tag === 'textarea') mockInputs.push(field);
         return field;
       },
-      createDiv: () => ({
+      createDiv: () => ({ createSpan: jest.fn(),
         createEl: (_tag: string, options: { text: string }) => (mockButtons[options.text] = {}),
       }),
     };

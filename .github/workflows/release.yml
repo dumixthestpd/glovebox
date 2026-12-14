@@ -23,6 +23,6 @@ jobs:
             styles.css
             daemon/dist/pocket-codexd.cjs
             LICENSE
-            vendor/agent-change-review/
+            vendor/jsdiff-LICENSE.txt
             daemon/vendor/remodex/LICENSE
             daemon/vendor/remodex/README.md

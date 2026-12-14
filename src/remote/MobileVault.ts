@@ -88,6 +88,8 @@ export class MobileVault {
         actions.createEl('button', { text: 'Accept', cls: 'mod-cta' }).onclick = async () => {
           if (applying || finished || generation !== this.generation) return;
           applying = true;
+          if (input) input.disabled = true;
+          comment.disabled = true;
           actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
           let attempted = false;
           try {

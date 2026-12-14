@@ -341,3 +341,13 @@
   background: var(--background-modifier-success);
   text-decoration: underline;
 }
+
+.pocket-codex-selection-review > div:not(.modal-button-container) button {
+  margin-inline: var(--size-4-1);
+  vertical-align: middle;
+  min-height: 32px;
+}
+
+.is-mobile .pocket-codex-selection-review > div:not(.modal-button-container) button {
+  min-height: 44px;
+}

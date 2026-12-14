@@ -1,6 +1,6 @@
+import { diffChars } from 'diff';
 import { type App, type MarkdownView, Modal, Notice } from 'obsidian';
 
-import { fineDiff } from '../../../vendor/agent-change-review/fineDiff';
 import type { ChatState } from './state/ChatState';
 
 interface Snapshot {
@@ -138,11 +138,45 @@ export function renderReviewFields(
   const input = contentEl.createEl('textarea');
   input.value = replacement;
   input.rows = 7;
+  const base = original.replace(/\r\n?/g, '\n');
   const refresh = () => {
     preview.textContent = '';
-    for (const part of fineDiff(original, input.value)) {
-      const tag = part.kind === 'insert' ? 'ins' : part.kind === 'delete' ? 'del' : 'span';
-      preview.createEl(tag, { text: part.text });
+    const draft = input.value;
+    if (draft === base) {
+      preview.createSpan({ text: base });
+      return;
+    }
+    const changes = base.length + draft.length <= 32000
+      ? diffChars(base, draft, { timeout: 20, maxEditLength: 256 })
+      : undefined;
+    const parts = changes && changes.length <= 120
+      ? changes
+      : [{ removed: true, added: false, value: base }, { added: true, removed: false, value: draft }];
+    let cursor = 0;
+    let index = 0;
+    while (index < parts.length) {
+      const part = parts[index];
+      if (!part.added && !part.removed) {
+        preview.createSpan({ text: part.value });
+        cursor += part.value.length;
+        index++;
+        continue;
+      }
+      const start = cursor;
+      let restore = '';
+      while (index < parts.length && (parts[index].added || parts[index].removed)) {
+        const change = parts[index++];
+        if (change.removed) restore += change.value;
+        else cursor += change.value.length;
+        if (change.value) preview.createEl(change.removed ? 'del' : 'ins', { text: change.value });
+      }
+      const end = cursor;
+      const revert = preview.createEl('button', { text: 'Revert', attr: { type: 'button' } });
+      revert.onclick = () => {
+        if (input.disabled || input.value !== draft) return;
+        input.value = draft.slice(0, start) + restore + draft.slice(end);
+        refresh();
+      };
     }
   };
   input.oninput = refresh;

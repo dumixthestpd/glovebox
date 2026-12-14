@@ -68,7 +68,7 @@ it('returns a successful revision request with a next action and no write', asyn
         if (tag === 'textarea') inputs.push(input);
         return input;
       },
-      createDiv: () => ({
+      createDiv: () => ({ createSpan: jest.fn(),
         createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}),
       }),
     };
@@ -112,10 +112,15 @@ it.each(['disk changed', 'save failed', 'disk mismatch', 'verified'])('checks lo
   const read = await device.call({ action: 'read' }) as { revision: string };
   const buttons: Record<string, { onclick?: () => void }> = {};
   const open = jest.spyOn(Modal.prototype, 'open').mockImplementation(function (this: InstanceType<typeof Modal>) {
+    const fields: Array<{ value?: string }> = [];
     Object.assign(this, {
       contentEl: {
-        addClass: jest.fn(), createEl: () => ({}),
-        createDiv: () => ({
+        addClass: jest.fn(), createEl: (tag: string) => {
+          const element = {};
+          if (tag === 'textarea') fields.push(element);
+          return element;
+        },
+        createDiv: () => ({ createSpan: jest.fn(),
           createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}),
           querySelectorAll: () => [],
         }),
@@ -124,6 +129,8 @@ it.each(['disk changed', 'save failed', 'disk mismatch', 'verified'])('checks lo
     this.onOpen();
     if (scenario === 'disk changed') disk = 'another device';
     buttons.Accept.onclick!();
+    buttons.Revert.onclick!();
+    expect(fields[0].value).toBe('green');
   });
   try {
     const result = await device.call({ action: 'replace', revision: read.revision, before: 'blue', after: 'green' });
@@ -150,7 +157,7 @@ it.each(['Accept', 'Reject'])('requires review to deliver a PDF: %s', async deci
     Object.assign(this, {
       contentEl: {
         createEl: () => ({}),
-        createDiv: () => ({ querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
+        createDiv: () => ({ createSpan: jest.fn(), querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
       }, setTitle: jest.fn(), close: () => this.onClose(),
     });
     this.onOpen();
@@ -187,7 +194,7 @@ it.each(['Accept', 'Reject', 'Request changes', 'sync', 'cancel'])('reviews exis
     Object.assign(this, {
       contentEl: {
         createEl: (tag: string) => tag === 'textarea' ? feedback : {},
-        createDiv: () => ({ querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
+        createDiv: () => ({ createSpan: jest.fn(), querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
       }, setTitle: jest.fn(), close: () => this.onClose(),
     });
     this.onOpen();
