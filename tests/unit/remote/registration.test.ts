@@ -1,6 +1,7 @@
 import { PocketCodexSettingsStorage } from '@/app/settings/PocketCodexSettingsStorage';
+import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
-import { registerRemoteProviders } from '@/remote/registration';
+import { getRemoteClient, registerRemoteProviders } from '@/remote/registration';
 
 describe('remote provider registration settings storage', () => {
   const adapter = {
@@ -22,6 +23,21 @@ describe('remote provider registration settings storage', () => {
     adapter.read.mockResolvedValue(JSON.stringify({ userName: 'Mobile user' }));
     adapter.write.mockResolvedValue(undefined);
     adapter.delete.mockResolvedValue(undefined);
+  });
+
+  it('does not request a model title when a synced Vault still names Haiku', async () => {
+    const rpc = jest.spyOn(getRemoteClient(), 'rpc').mockRejectedValue(new Error('unexpected RPC'));
+    try {
+      const service = ProviderRegistry.createTitleGenerationService({
+        settings: { enableAutoTitleGeneration: true, titleGenerationModel: 'haiku' },
+      } as never, 'codex');
+      const done = jest.fn();
+      await service.generateTitle('a', 'Local title', done);
+      expect(done).toHaveBeenCalledWith('a', { success: true, title: 'Local title' });
+      expect(rpc).not.toHaveBeenCalled();
+    } finally {
+      rpc.mockRestore();
+    }
   });
 
   it('loads an existing settings file without requiring desktop normalization', async () => {

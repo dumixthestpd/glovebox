@@ -12,7 +12,7 @@ export const DEFAULT_POCKET_CODEX_SETTINGS: PocketCodexSettings = {
   thinkingBudget: 'off',
   effortLevel: DEFAULT_REASONING_VALUE,
   serviceTier: 'default',
-  enableAutoTitleGeneration: true,
+  enableAutoTitleGeneration: false,
   titleGenerationModel: '',
 
   excludedTags: [],

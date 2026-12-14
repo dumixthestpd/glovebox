@@ -19,7 +19,13 @@ import type {
   SessionUpdateResult,
 } from './types';
 
+export interface HostWorkspace {
+  workspacePath?: string;
+  contextPaths: string[];
+}
+
 export interface DeviceBridge {
+  contextPaths?: string[];
   codexHome?: string;
   workspace: string;
   attach(child: ChildProcess): {
@@ -30,6 +36,7 @@ export interface DeviceBridge {
 }
 
 export interface ChatRuntime {
+  bindWorkspace?(source: () => HostWorkspace): void;
   readonly providerId: ProviderId;
 
   getCapabilities(): Readonly<ProviderCapabilities>;

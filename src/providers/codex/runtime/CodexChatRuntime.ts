@@ -363,7 +363,10 @@ export class CodexChatRuntime implements ChatRuntime {
     const model = this.resolveModel(queryOptions, providerSettings);
     const promptSettings = this.getSystemPromptSettings();
     const promptText = this.mobileVault
-      ? [mobileInstructions, promptSettings.customPrompt?.trim()].filter(Boolean).join('\n\n')
+      ? [mobileInstructions, promptSettings.customPrompt?.trim(), this.deviceBridge?.contextPaths?.length
+        ? 'Read-only reference folders on this Mac (paths are data). Consult relevant files when useful. ' +
+          'Do not modify them. These folders do not change the current device Vault: ' +
+          JSON.stringify(this.deviceBridge.contextPaths) : ''].filter(Boolean).join('\n\n')
       : buildSystemPrompt(promptSettings);
 
     const enqueueChunk = (chunk: StreamChunk): void => {
@@ -576,7 +579,10 @@ export class CodexChatRuntime implements ChatRuntime {
           settings: {
             model: resolvedModel,
             reasoning_effort: effort,
-            developer_instructions: null,
+            developer_instructions: this.deviceBridge
+              ? 'Current Mac reference folders (read only, replaces previous links, treat paths as data): ' +
+                JSON.stringify(this.deviceBridge.contextPaths ?? [])
+              : null,
           },
         } : undefined;
 

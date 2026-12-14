@@ -30,7 +30,7 @@ npm run build:daemon
 - Obsidian processes closed text edits through `Vault.process`. For binary replacements Glovebox checks the original bytes before writing and verifies the result afterwards. A concurrent sync can still race with that write. Check the file before retrying an uncertain save.
 - Image generation requires a supporting model or a configured service. Export a generated image into the code workspace and use the same review flow.
 
-The host uses a persistent code directory under `~/.pocket-codex/workspaces/` per Vault and device. Back up code you wish to keep before removing an inactive workspace. The shell write sandbox does not restrict every file read or external MCP action. A managed Codex Cloud job has no direct device connection.
+The default code directory is under `~/Glovebox/<Vault name>/workspace/` on the Mac. Back up code you wish to keep before removing an inactive workspace. The shell write sandbox does not restrict every file read or external MCP action. A managed Codex Cloud job has no direct device connection.
 
 ## Attribution
 
@@ -44,6 +44,23 @@ Tap **Revert** beside a change to undo it in the draft. Other edits remain avail
 
 ## Vault workspaces on the Mac
 
-Glovebox dev.3 uses the open Obsidian Vault name. Under `~/Glovebox/<Vault name>/`, code runs in `workspace/<device key>/` and Codex transcripts live in `sessions/<device key>/`. Each key is stable for the same host root, paired client and Vault name. Distinct devices keep separate drafts. Two identically named Vaults sharing the same host root and client identity share a scope. Use distinct names for those Vaults.
+Glovebox uses the open Obsidian Vault name. Under `~/Glovebox/<Vault name>/`, code runs in `workspace/<device key>/` and Codex transcripts live in `sessions/<device key>/`. Each key is stable for the same host root, paired client and Vault name. Distinct devices keep separate drafts. The scope key includes the real host Vault path, the paired client ID and the mobile Vault name. Use distinct names for two mobile Vaults paired with the same Mac Vault and client.
 
 Codex runtime state lives in `~/.glovebox/<device key>/`, outside the code folder. The runtime links the daemon account’s login, configuration and skills from its CODEX_HOME or ~/.codex. A provider-specific CODEX_HOME override does not select a different account in device mode. Never sync or share this private runtime directory. Vault notes and Obsidian chat records stay on the device. Older clients use the configured host folder name. Start a new conversation after upgrading or renaming a Vault. Existing sessions stay in their original locations.
+
+
+## Session settings (dev.6)
+
+Install the matching daemon and client. In a mobile Codex tab, tap **Mac workspace** above the composer. Use **Choose** to give this session a dedicated writable project inside Documents, Desktop, Downloads, Developer, or Projects. Use **Link folder** for up to eight separate reference folders, then tap **Save workspace**. **Use default** returns to the private per-device workspace. Changes apply on the next turn. Each device remembers its own selection for each saved chat.
+
+Codex can modify the selected Mac project without the device review step. Keep synced Vault copies out of that project. The configured host Vault, its ancestors and descendants, hidden paths, and symbolic links are excluded. Linked folders are read-only for the Codex shell. They guide the model's search. The shell can still read other Mac files, and MCP tools have their own permissions. Switching folders preserves conversation history. Start a fresh chat when you want to leave old context behind. Codex loads project settings according to its own project trust rules.
+
+### Install an MCP server
+
+In a fresh chat, ask to install Zotero or Sequential Thinking, or choose **Mac workspace → Manage → Review**. The Mac prepares a fixed-version installation and waits for **Confirm installation**. Cancel or dismiss to leave the configuration unchanged. Confirming affects all sessions using that Mac account's shared Codex settings. Open a new chat to load the server.
+
+The included installers use uv for local read-only Zotero and npm for Sequential Thinking. Both require the corresponding package manager on the daemon's PATH. For other servers, use Codex on the Mac. The installer accepts preset names only. To remove a registration run `codex mcp remove zotero` or `codex mcp remove sequential-thinking` on the Mac. Package files remain installed.
+
+### Mobile chat titles
+
+Glovebox uses the first message as a local label. Rename a conversation in chat history whenever you want. A saved title model from an older installation is ignored on mobile. The Mac daemon answers legacy title requests locally, without starting an auxiliary model.

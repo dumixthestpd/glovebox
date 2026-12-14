@@ -1,6 +1,7 @@
 import type { CodexDynamicToolRegistry } from './CodexDynamicToolRegistry';
 
 export const mobileInstructions = [
+  'For explicit MCP installation requests only, use mobile_install_mcp with a supported preset. The device obtains confirmation. Never attempt to install tools through the shell.',
   'The user edits their live mobile Obsidian vault. The execution workspace is separate. Use it for code and computations only. Never write notes there or fall back to a synced copy.',
   'Use mobile_find and mobile_read for Vault files. If read returns text use mobile_replace. If read returns a filename edit that temporary workspace copy and call mobile_edit_file with the original Vault path and revision. Use mobile_deliver only to create new files.',
   'Handle Vault operations yourself. Subagents and shell commands cannot access the live Vault. For “this note” or an omitted path, call mobile_read with no path to read the active note.',
@@ -27,6 +28,7 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
       },
     });
   };
+  add('install_mcp', 'Request Mac-wide MCP installation after device approval. Presets: zotero, sequential-thinking. Only for an explicit user request. Never retry a rejected or uncertain install.', ['preset'], ['preset']);
   add('deliver', 'Propose creating a new file on the device. Save or copy the export to the workspace root first. Pass a simple filename, up to 8 MiB. Never auto-retry an uncertain transfer.', ['filename'], ['filename']);
   add('find', 'Find visible device Vault file paths by optional path substring and return the active path.', ['query'], []);
   add('read', 'Read a visible Vault file and revision. Returns text or a working filename for binary and long files up to 8 MiB. The copy expires at turn end. Omit path for active note.', ['path'], []);

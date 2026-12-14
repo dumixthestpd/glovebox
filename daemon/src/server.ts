@@ -12,10 +12,12 @@ import * as path from 'path';
 import type { Server } from 'http';
 import { type WebSocket, WebSocketServer } from 'ws';
 
+import { version as DAEMON_VERSION } from '../../manifest.json';
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { prepareDelivery, stageDeviceFile } from './delivery';
 import { mobileScope } from './mobileWorkspace';
+import { HostManagement } from './hostManagement';
 import { authorizeClient } from './config';
 import { continuesDeviceTurn, releaseIdleWriter } from './writer';
 import { getCodexCatalog } from './catalog';
@@ -29,6 +31,7 @@ import type PocketCodexPlugin from '../../src/main';
 import {
   type ClientMessage,
   generateId,
+  localChatTitle,
   type HistoryHydrateParams,
   POCKET_CODEX_PROTOCOL_VERSION,
   preparedTurnToWire,
@@ -52,7 +55,7 @@ const ORPHAN_GRACE_MS = 30 * 60 * 1000;
 const GC_INTERVAL_MS = 5 * 60 * 1000;
 const HANDSHAKE_TIMEOUT_MS = 10 * 1000;
 const CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
-const DAEMON_VERSION = '0.1.0';
+
 
 interface RuntimeHost {
   clientId: string;
@@ -92,8 +95,11 @@ export class PocketCodexServer {
   private readonly pendingCallbacks = new Map<number, PendingCallback>();
   private nextCallbackId = 1;
   private gcTimer: NodeJS.Timeout | null = null;
+  private readonly hostManagement: HostManagement;
 
-  constructor(private readonly options: PocketCodexServerOptions) {}
+  constructor(private readonly options: PocketCodexServerOptions) {
+    this.hostManagement = new HostManagement(options.vaultPath);
+  }
 
   start(): Promise<void> {
     const { host, port, log } = this.options;
@@ -287,13 +293,35 @@ export class PocketCodexServer {
       case 'history.delete':
         return this.rpcHistoryDelete(params as HistoryHydrateParams);
       case 'aux.generateTitle':
-        return this.rpcGenerateTitle(params as TitleGenerateParams);
+        return { title: localChatTitle((params as TitleGenerateParams).userMessage) };
       case 'daemon.status':
         return {
           daemonVersion: DAEMON_VERSION,
           vaultPath: this.options.vaultPath,
           runtimes: this.hosts.size,
         };
+      case 'host.workspaces.browse': {
+        const options = params == null ? {} : params as { path?: unknown };
+        if (typeof options !== 'object' || Object.keys(options).some(key => key !== 'path')) throw new Error('Invalid folder request.');
+        return this.hostManagement.browse(options.path);
+      }
+      case 'host.mcp.install.presets':
+        if (params != null && (typeof params !== 'object' || Object.keys(params as object).length)) throw new Error('Invalid MCP preset request.');
+        return { presets: this.hostManagement.presets() };
+      case 'host.mcp.install.prepare': {
+        const options = params as { preset?: unknown };
+        if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'preset')) throw new Error('Invalid MCP install request.');
+        const clientId = socketMeta.get(socket)?.clientId;
+        if (!clientId) throw new Error('Paired device required.');
+        return this.hostManagement.prepareInstall(options.preset, clientId);
+      }
+      case 'host.mcp.install.commit': {
+        const options = params as { token?: unknown };
+        if (!options || typeof options !== 'object' || Object.keys(options).some(key => key !== 'token')) throw new Error('Invalid MCP confirmation.');
+        const clientId = socketMeta.get(socket)?.clientId;
+        if (!clientId) throw new Error('Paired device required.');
+        return this.hostManagement.commitInstall(options.token, clientId);
+      }
       case 'codex.catalog': {
         const options = params == null ? {} : params as { refresh?: unknown };
         if (typeof options !== 'object'
@@ -315,13 +343,22 @@ export class PocketCodexServer {
 
   private rpcRuntimeCreate(socket: WebSocket, params: RuntimeCreateParams): unknown {
     const providerId = params.providerId;
+    const clientId = socketMeta.get(socket)!.clientId!;
     const runtime = ProviderRegistry.createChatRuntime({
       plugin: this.options.plugin,
       providerId,
     });
+    const mobileCodex = !!(params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler);
+    const selection = mobileCodex
+      ? this.hostManagement.validateSelection(params.workspacePath, params.contextPaths)
+      : { workspacePath: undefined, contextPaths: [] as string[] };
+    const scope = mobileCodex
+      ? mobileScope(this.options.vaultPath, clientId, undefined, params.vaultName)
+      : undefined;
+    const workspace = selection.workspacePath ?? scope?.workspace;
 
     const host: RuntimeHost = {
-      clientId: socketMeta.get(socket)!.clientId!,
+      clientId,
       runtimeId: generateId('rt'),
       providerId,
       runtime,
@@ -333,16 +370,16 @@ export class PocketCodexServer {
       stagedFiles: new Set(),
       lastConversation: null,
     };
-    if (params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler) {
+    if (mobileCodex && scope && workspace) {
       host.deviceEditing = true;
-      const { workspace, codexHome } = mobileScope(this.options.vaultPath, host.clientId, undefined, params.vaultName);
+      const { codexHome } = scope;
       runtime.setMobileVaultHandler(async request => {
-        const args = request as { action: string; filename?: unknown; path?: string; revision?: string };
+        const args = request as { action: string; filename?: unknown; path?: string; revision?: string; preset?: unknown };
         const owner = host.ownerSocket;
         if (!owner || !host.queryRunning) return null;
         const deviceCall = async (payload: unknown) => {
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
-          const review = ['replace', 'edit_file', 'deliver'].includes(args.action);
+          const review = ['replace', 'edit_file', 'deliver', 'install_mcp'].includes(args.action);
           if (review || args.action === 'read') {
             const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
@@ -354,6 +391,19 @@ export class PocketCodexServer {
           return result;
         };
         try {
+          if (args.action === 'install_mcp') {
+            const proposal = this.hostManagement.prepareInstall(args.preset, host.clientId);
+            if (proposal.installed) return { ok: true, status: 'configured', message: proposal.summary };
+            const confirmation = await deviceCall({ action: 'confirm_mcp', summary: proposal.summary });
+            if (owner !== host.ownerSocket || !host.queryRunning) return null;
+            if (!confirmation || typeof confirmation !== 'object'
+              || (confirmation as { confirmed?: unknown }).confirmed !== true) {
+              return { ok: false, status: 'rejected' };
+            }
+            const installed = await this.hostManagement.commitInstall(proposal.token, host.clientId);
+            if (owner !== host.ownerSocket || !host.queryRunning) return null;
+            return { ok: true, status: 'installed', message: installed.message };
+          }
           if (args.action === 'read') {
             const result = await deviceCall(request);
             if (owner !== host.ownerSocket || !host.queryRunning) return null;
@@ -368,13 +418,21 @@ export class PocketCodexServer {
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : 'File unavailable' };
         }
-      }, { workspace, codexHome, attach: attachCodexProcess });
+      }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess });
     }
     this.hosts.set(host.runtimeId, host);
     this.wireRuntimeCallbacks(host);
     this.options.log(`[pocket-codexd] runtime created: ${host.runtimeId} (${providerId})`);
 
-    return { mobileVault: !!(params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler), runtimeId: host.runtimeId, state: this.snapshot(host, { consume: false }) };
+    return {
+      mobileVault: mobileCodex,
+      runtimeId: host.runtimeId,
+      ...(mobileCodex ? {
+        workspacePath: workspace,
+        contextPaths: selection.contextPaths,
+      } : {}),
+      state: this.snapshot(host, { consume: false }),
+    };
   }
 
   private rpcRuntimeAttach(socket: WebSocket, params: RuntimeAttachParams): unknown {
@@ -493,25 +551,6 @@ export class PocketCodexServer {
       .getConversationHistoryService(params.providerId)
       .deleteConversationSession(conversation, this.options.vaultPath);
     return { ok: true };
-  }
-
-  private async rpcGenerateTitle(params: TitleGenerateParams): Promise<unknown> {
-    const service = ProviderRegistry.createTitleGenerationService(
-      this.options.plugin,
-      params.providerId,
-    );
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve({ error: 'Title generation timed out' }), 120_000);
-      void service
-        .generateTitle(params.conversationId, params.userMessage, async (_id, result) => {
-          clearTimeout(timer);
-          resolve(result.success ? { title: result.title } : { error: result.error });
-        })
-        .catch((err: unknown) => {
-          clearTimeout(timer);
-          resolve({ error: err instanceof Error ? err.message : String(err) });
-        });
-    });
   }
 
   // -------------------------------------------------------------------------

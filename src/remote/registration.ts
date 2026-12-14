@@ -43,8 +43,7 @@ import { MobileVault } from './MobileVault';
 import {
   type HistoryHydrateParams,
   type HistoryHydrateResult,
-  type TitleGenerateParams,
-  type TitleGenerateResult,
+  localChatTitle,
 } from './protocol';
 import { RemoteChatRuntime } from './RemoteChatRuntime';
 import { RemoteClient } from './RemoteClient';
@@ -144,45 +143,11 @@ class RemoteConversationHistoryService implements ProviderConversationHistorySer
 }
 
 class RemoteTitleGenerationService implements TitleGenerationService {
-  private cancelled = false;
-
-  constructor(private readonly providerId: ProviderId, private readonly useLocalTitle: boolean) {}
-
-  async generateTitle(
-    conversationId: string,
-    userMessage: string,
-    callback: TitleGenerationCallback,
-  ): Promise<void> {
-    this.cancelled = false;
-    if (this.useLocalTitle) {
-      const title = Array.from(userMessage.trim().replace(/\s+/g, ' ')).slice(0, 48).join('');
-      await callback(conversationId, { success: true, title: title || 'New chat' });
-      return;
-    }
-    try {
-      const result = await sharedClient.rpc<TitleGenerateResult>('aux.generateTitle', {
-        providerId: this.providerId,
-        conversationId,
-        userMessage,
-      } satisfies TitleGenerateParams);
-      if (this.cancelled) return;
-      if (result.title) {
-        await callback(conversationId, { success: true, title: result.title });
-      } else {
-        await callback(conversationId, { success: false, error: result.error ?? 'Title generation failed' });
-      }
-    } catch (err) {
-      if (this.cancelled) return;
-      await callback(conversationId, {
-        success: false,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
+  async generateTitle(conversationId: string, userMessage: string, callback: TitleGenerationCallback): Promise<void> {
+    await callback(conversationId, { success: true, title: localChatTitle(userMessage) });
   }
 
-  cancel(): void {
-    this.cancelled = true;
-  }
+  cancel(): void { /* No remote request to cancel. */ }
 }
 
 const REMOTE_UNAVAILABLE = 'This feature runs on the desktop runtime and is not available remotely yet.';
@@ -334,9 +299,7 @@ export function registerRemoteProviders(plugin: PocketCodexPlugin): void {
       settingsReconciler: spec.settingsReconciler,
       settingsStorage: REMOTE_SETTINGS_STORAGE,
       createRuntime: () => createRemoteRuntime(plugin, spec.providerId, spec.capabilities),
-      createTitleGenerationService: host => new RemoteTitleGenerationService(
-        spec.providerId, !host.settings.titleGenerationModel,
-      ),
+      createTitleGenerationService: () => new RemoteTitleGenerationService(),
       createInstructionRefineService: () => new RemoteInstructionRefineService(),
       createInlineEditService: () => new RemoteInlineEditService(),
       historyService: new RemoteConversationHistoryService(spec.providerId),

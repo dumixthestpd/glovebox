@@ -161,11 +161,15 @@ export type ServerMessage =
 // ---------------------------------------------------------------------------
 
 export interface RuntimeCreateParams {
+  workspacePath?: string;
+  contextPaths?: string[];
   vaultName?: string;
   mobileVault?: boolean;
   providerId: string;
 }
 export interface RuntimeCreateResult {
+  workspacePath?: string;
+  contextPaths?: string[];
   mobileVault?: boolean;
   runtimeId: string;
   state: RuntimeStateSnapshot;
@@ -208,6 +212,11 @@ export interface HistoryHydrateResult {
   messages: ChatMessage[];
   usage?: UsageInfo;
   providerState?: Record<string, unknown>;
+}
+
+// Compatibility with earlier clients that still send aux.generateTitle.
+export function localChatTitle(message: string): string {
+  return Array.from(message.trim().replace(/\s+/g, ' ')).slice(0, 48).join('') || 'New chat';
 }
 
 export interface TitleGenerateParams {

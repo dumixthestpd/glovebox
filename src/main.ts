@@ -511,6 +511,7 @@ export default class PocketCodexPlugin extends Plugin {
     this.settings = {
       ...DEFAULT_POCKET_CODEX_SETTINGS,
       ...pocketCodex,
+      ...(!Platform.isDesktopApp ? { enableAutoTitleGeneration: false, titleGenerationModel: '' } : {}),
     };
     this.settingsCoordinator = new SettingsCoordinator(
       this.settings,

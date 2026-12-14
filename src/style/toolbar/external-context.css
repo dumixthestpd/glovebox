@@ -175,3 +175,44 @@
   width: 14px;
   height: 14px;
 }
+
+.pocket-codex-input-container button.pocket-codex-host-choice {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  text-align: start;
+  font-size: var(--font-ui-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
+.pocket-codex-input-container.pocket-codex-host-active .pocket-codex-external-context-selector,
+.pocket-codex-input-container:not(.pocket-codex-host-active) button.pocket-codex-host-choice {
+  display: none;
+}
+
+.pocket-codex-host-settings {
+  overflow-wrap: anywhere;
+}
+
+.pocket-codex-host-settings p {
+  white-space: pre-wrap;
+}
+
+.pocket-codex-host-settings > button,
+.pocket-codex-host-folders button {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  margin-block: var(--size-4-2);
+  white-space: normal;
+}
+
+.pocket-codex-host-folders button {
+  text-align: start;
+  background: var(--background-secondary);
+}

@@ -11,7 +11,7 @@
  */
 
 import type { ProviderCapabilities, ProviderId } from '../core/providers/types';
-import type { ChatRuntime } from '../core/runtime/ChatRuntime';
+import type { ChatRuntime, HostWorkspace } from '../core/runtime/ChatRuntime';
 import type {
   ApprovalCallback,
   ApprovalCallbackOptions,
@@ -104,6 +104,13 @@ export class RemoteChatRuntime implements ChatRuntime {
   private readonly capabilities: ProviderCapabilities;
 
   private runtimeId: string | null = null;
+  private workspaceSource?: () => HostWorkspace;
+  private workspaceKey = '';
+
+  bindWorkspace(source: () => HostWorkspace) {
+    this.workspaceSource = source;
+  }
+
   private creating: Promise<string> | null = null;
   private disposed = false;
 
@@ -325,15 +332,20 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.onDisposed?.(this);
     this.activeQueue?.close();
     this.activeQueue = null;
+    this.releaseRuntime();
+    this.readyListeners.clear();
+  }
+
+  private releaseRuntime() {
     const runtimeId = this.runtimeId;
     this.runtimeId = null;
+    this.lastEventSeq = 0;
     if (runtimeId) {
       this.client.setQueryEventHandler(runtimeId, null);
       this.client.setRuntimeEventHandler(runtimeId, null);
       this.client.setCallbackHandler(runtimeId, null);
       void this.client.rpc('runtime.dispose', { runtimeId }).catch(() => undefined);
     }
-    this.readyListeners.clear();
   }
 
   async rewind(
@@ -414,17 +426,36 @@ export class RemoteChatRuntime implements ChatRuntime {
     if (this.disposed) {
       throw new Error('Runtime has been disposed');
     }
+    const selected = this.mobileVault && this.workspaceSource?.();
+    const key = JSON.stringify(selected ?? null);
+    if (this.creating) {
+      await this.creating;
+      return this.ensureRuntime();
+    }
+    if (this.runtimeId && this.workspaceKey !== key) {
+      if (this.queryActive) throw new Error('Wait for this turn before changing workspace.');
+      this.releaseRuntime();
+      this.setReady(false);
+    }
     if (this.runtimeId) return this.runtimeId;
-    if (this.creating) return this.creating;
+    this.workspaceKey = key;
 
     this.creating = (async () => {
       const params: RuntimeCreateParams = {
+        ...(selected?.workspacePath ? { workspacePath: selected.workspacePath } : {}),
+        ...(selected?.contextPaths.length ? { contextPaths: selected.contextPaths } : {}),
         providerId: this.providerId, mobileVault: !!this.mobileVault, vaultName: this.mobileVault?.vaultName,
       };
       const result = await this.client.rpc<RuntimeCreateResult>('runtime.create', params);
       if (this.mobileVault && !result.mobileVault) {
         void this.client.rpc('runtime.dispose', { runtimeId: result.runtimeId }).catch(() => undefined);
         throw new Error('This Mac daemon does not support device editing. No request was sent.');
+      }
+      if (this.disposed || (selected?.workspacePath && selected.workspacePath !== result.workspacePath)
+          || JSON.stringify(selected?.contextPaths ?? []) !== JSON.stringify(result.contextPaths ?? [])
+          || key !== JSON.stringify((this.mobileVault && this.workspaceSource?.()) ?? null)) {
+        void this.client.rpc('runtime.dispose', { runtimeId: result.runtimeId }).catch(() => undefined);
+        throw new Error('Mac workspace could not be verified. Check your selection and host version.');
       }
       this.runtimeId = result.runtimeId;
       this.applyState(result.state);

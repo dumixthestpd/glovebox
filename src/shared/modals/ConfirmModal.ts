@@ -14,7 +14,7 @@ export function confirm(app: App, message: string, confirmText: string): Promise
   });
 }
 
-class ConfirmModal extends Modal {
+export class ConfirmModal extends Modal {
   private message: string;
   private resolve: (confirmed: boolean) => void;
   private resolved = false;

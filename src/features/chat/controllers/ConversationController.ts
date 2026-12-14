@@ -150,6 +150,7 @@ export class ConversationController {
       state.isStreaming = false;
 
       // Reset to entry point state - no conversation created yet
+      state.macWorkspace?.restore(null);
       state.currentConversationId = null;
       state.clearMessages();
       state.usage = null;
@@ -211,6 +212,7 @@ export class ConversationController {
 
     // No active conversation - start at entry point
     if (!conversation) {
+      state.macWorkspace?.restore(null);
       state.currentConversationId = null;
       state.clearMessages();
       state.usage = null;
@@ -437,6 +439,7 @@ export class ConversationController {
         sessionId: initialSessionId,
         ...(selectedModel ? { selectedModel } : {}),
       });
+      state.macWorkspace?.bindDraft(conversation.id);
       state.currentConversationId = conversation.id;
     }
 
@@ -488,6 +491,7 @@ export class ConversationController {
   ): void {
     const { plugin, state, renderer } = this.deps;
 
+    state.macWorkspace?.restore(conversation.id);
     state.currentConversationId = conversation.id;
     state.messages = [...conversation.messages];
     state.usage = conversation.usage ?? null;

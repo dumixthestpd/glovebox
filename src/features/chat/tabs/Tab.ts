@@ -28,6 +28,8 @@ import type { AutoTurnResult } from '../../../core/runtime/types';
 import { TOOL_AGENT_OUTPUT } from '../../../core/tools/toolNames';
 import type { ChatMessage, Conversation, PocketCodexSettings, StreamChunk } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
+import { WorkspaceSelection } from '../../../remote/WorkspaceSelection';
+import { mountWorkspaceButton } from '../../../remote/WorkspaceSettings';
 import { SlashCommandDropdown } from '../../../shared/components/SlashCommandDropdown';
 import { getEnhancedPath } from '../../../utils/env';
 import { getVaultPath } from '../../../utils/path';
@@ -399,6 +401,7 @@ function applyProviderUIGating(tab: TabData, plugin: FeatureHost): void {
   const deviceOnly = Platform?.isDesktopApp === false && capabilities.providerId === 'codex';
   const hasPermissionToggle = !deviceOnly && Boolean(uiConfig.getPermissionModeToggle?.());
   if (Platform?.isDesktopApp === false) {
+    tab.dom.inputContainerEl?.toggleClass?.('pocket-codex-host-active', deviceOnly);
     tab.dom.inputEl.placeholder = deviceOnly
       ? 'Edit this device’s vault · Review before saving'
       : 'Ask a question';
@@ -442,6 +445,7 @@ function syncTabProviderServices(
 }
 
 function ensureTitleGenerationService(tab: TabData, plugin: FeatureHost): void {
+  if (Platform?.isDesktopApp === false) return;
   if (!tab.services.titleGenerationService) {
     tab.services.titleGenerationService = ProviderRegistry.createTitleGenerationService(
       plugin.providerHost,
@@ -634,6 +638,11 @@ export function createTab(options: TabCreateOptions): TabData {
     renderer: null,
   };
 
+  if (Platform?.isDesktopApp === false) {
+    state.macWorkspace = new WorkspaceSelection(plugin.app, conversation?.id ?? null);
+    mountWorkspaceButton(plugin.app, dom.inputContainerEl, state.macWorkspace,
+      () => !state.isStreaming && !state.isCreatingConversation);
+  }
   return tab;
 }
 
@@ -749,6 +758,7 @@ export async function initializeTabService(
       providerId,
     });
     service = runtime;
+    if (tab.state.macWorkspace) runtime.bindWorkspace?.(() => tab.state.macWorkspace!.value);
     unsubscribeReadyState = runtime.onReadyStateChange(() => {});
     tab.dom.eventCleanups.push(() => unsubscribeReadyState?.());
 

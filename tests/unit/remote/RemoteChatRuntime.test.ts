@@ -73,3 +73,28 @@ it('sends the last completed device session on follow-up and clears it on reset'
   }
   expect(refs).toEqual([null, { sessionId: 'saved', providerState: { threadId: 'saved' } }, null]);
 });
+
+it('recreates a Mac runtime when the selected folder changes and fails closed on old hosts', async () => {
+  let path = '/Projects/A';
+  const client = {
+    rpc: jest.fn(async (method, params) => method === 'runtime.create'
+      ? { ...params, runtimeId: path, state: {}, workspacePath: path === 'old' ? undefined : path }
+      : true),
+    setQueryEventHandler: jest.fn(), setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+  };
+  const runtime = new RemoteChatRuntime({
+    client: client as never, providerId: 'codex', capabilities: {} as never,
+    mobileVault: { vaultName: 'Lab', call: jest.fn(), cancel: jest.fn() },
+  });
+  runtime.bindWorkspace(() => ({ workspacePath: path, contextPaths: ['/Research'] }));
+  await runtime.ensureReady();
+  path = '/Projects/B';
+  await runtime.ensureReady();
+  expect(client.rpc).toHaveBeenCalledWith('runtime.dispose', { runtimeId: '/Projects/A' });
+  expect(client.rpc).toHaveBeenCalledWith('runtime.create', expect.objectContaining({
+    workspacePath: path, contextPaths: ['/Research'],
+  }));
+  path = 'old';
+  await expect(runtime.ensureReady()).rejects.toThrow(/workspace/i);
+  runtime.cleanup();
+});

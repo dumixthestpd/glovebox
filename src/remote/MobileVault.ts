@@ -2,6 +2,7 @@ import { type App, MarkdownView, Modal, Notice, type TFile } from 'obsidian';
 
 import { InlineReview } from '../features/chat/InlineReview';
 import { renderReviewActions, renderReviewFields } from '../features/chat/SelectionReview';
+import { ConfirmModal } from '../shared/modals/ConfirmModal';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
 import { differenceSummary, pdfPreview } from './filePreview';
 
@@ -189,6 +190,20 @@ export class MobileVault {
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
       const { vault, workspace } = this.app;
       if (this.modal) throw new Error('Finish the existing proposal first.');
+      if (action === 'confirm_mcp') {
+        const { summary } = raw as { summary?: unknown };
+        if (typeof summary !== 'string' || !summary.trim()) return { confirmed: false };
+        return await new Promise(resolve => {
+          const modal = new ConfirmModal(this.app, summary, approved => {
+            window.clearTimeout(timer);
+            this.modal = undefined;
+            resolve({ confirmed: approved && generation === this.generation });
+          }, 'Confirm installation');
+          const timer = window.setTimeout(() => modal.close(), 240000);
+          this.modal = modal;
+          try { modal.open(); } catch { modal.close(); }
+        });
+      }
       const active = workspace.getActiveFile();
       if (action === 'deliver' || action === 'edit_file') {
         return await this.fileReview(raw as Record<string, unknown>, generation);

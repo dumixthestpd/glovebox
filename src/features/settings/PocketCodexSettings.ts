@@ -515,48 +515,50 @@ export class PocketCodexSettingTab extends PluginSettingTab {
           })
       );
 
-    // --- Conversations ---
+    if (Platform.isDesktopApp) {
+      // --- Conversations ---
 
-    new Setting(container).setName(t('settings.conversations')).setHeading();
+      new Setting(container).setName(t('settings.conversations')).setHeading();
 
-    new Setting(container)
-      .setName(t('settings.autoTitle.name'))
-      .setDesc(t('settings.autoTitle.desc'))
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.enableAutoTitleGeneration)
-          .onChange(async (value) => {
-            await this.plugin.mutateSettings((settings) => {
-              settings.enableAutoTitleGeneration = value;
-            });
-            this.display();
-          })
-      );
-
-    if (this.plugin.settings.enableAutoTitleGeneration) {
       new Setting(container)
-        .setName(t('settings.titleModel.name'))
-        .setDesc(t('settings.titleModel.desc'))
-        .addDropdown((dropdown) => {
-          const refreshOptions = (): void => {
-            dropdown.selectEl.replaceChildren();
-            dropdown.addOption('', t('settings.titleModel.auto'));
+        .setName(t('settings.autoTitle.name'))
+        .setDesc(t('settings.autoTitle.desc'))
+        .addToggle((toggle) =>
+          toggle
+            .setValue(this.plugin.settings.enableAutoTitleGeneration)
+            .onChange(async (value) => {
+              await this.plugin.mutateSettings((settings) => {
+                settings.enableAutoTitleGeneration = value;
+              });
+              this.display();
+            })
+        );
 
-            const settingsBag = this.plugin.settings as unknown as Record<string, unknown>;
-            for (const model of ProviderRegistry.getTitleGenerationModelOptions(settingsBag)) {
-              dropdown.addOption(model.value, model.label);
-            }
-            dropdown.setValue(this.plugin.settings.titleGenerationModel || '');
-          };
+      if (this.plugin.settings.enableAutoTitleGeneration) {
+        new Setting(container)
+          .setName(t('settings.titleModel.name'))
+          .setDesc(t('settings.titleModel.desc'))
+          .addDropdown((dropdown) => {
+            const refreshOptions = (): void => {
+              dropdown.selectEl.replaceChildren();
+              dropdown.addOption('', t('settings.titleModel.auto'));
 
-          this.refreshTitleModelOptions = refreshOptions;
-          refreshOptions();
-          dropdown.onChange(async (value) => {
-            await this.plugin.mutateSettings((settings) => {
-              ProviderSettingsCoordinator.applyTitleGenerationModelSelection(settings, value);
+              const settingsBag = this.plugin.settings as unknown as Record<string, unknown>;
+              for (const model of ProviderRegistry.getTitleGenerationModelOptions(settingsBag)) {
+                dropdown.addOption(model.value, model.label);
+              }
+              dropdown.setValue(this.plugin.settings.titleGenerationModel || '');
+            };
+
+            this.refreshTitleModelOptions = refreshOptions;
+            refreshOptions();
+            dropdown.onChange(async (value) => {
+              await this.plugin.mutateSettings((settings) => {
+                ProviderSettingsCoordinator.applyTitleGenerationModelSelection(settings, value);
+              });
             });
           });
-        });
+      }
     }
 
     // --- Content ---
