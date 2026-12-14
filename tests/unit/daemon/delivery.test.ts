@@ -1,8 +1,8 @@
-import { linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { prepareDelivery } from '../../../daemon/src/delivery';
+import { prepareDelivery, stageDeviceFile } from '../../../daemon/src/delivery';
 import { writeAttachment } from '../../../src/remote/attachment';
 
 it('sends only a small standalone export and verifies bytes on the device', async () => {
@@ -10,7 +10,17 @@ it('sends only a small standalone export and verifies bytes on the device', asyn
   try {
     const bytes = Buffer.from('%PDF-1.4\n%%EOF');
     writeFileSync(join(dir, 'plot.pdf'), bytes);
+    writeFileSync(join(dir, 'sheet.csv'), 'a,b');
+    expect(await prepareDelivery(dir, 'sheet.csv')).toMatchObject({ filename: 'sheet.csv' });
     const request = await prepareDelivery(dir, 'plot.pdf');
+    const cleanup = new Set<() => Promise<void>>();
+    const staged = await stageDeviceFile(dir, {
+      path: 'folder/report.pdf', revision: 'one', ok: true, base64: request.base64,
+    }, cleanup) as { filename: string };
+    expect(staged).not.toHaveProperty('base64');
+    expect((await prepareDelivery(dir, staged.filename)).base64).toBe(request.base64);
+    for (const remove of cleanup) await remove();
+    expect(existsSync(join(dir, staged.filename))).toBe(false);
     const target = 'Files/plot 1.pdf';
     const createBinary = jest.fn(async () => ({ path: target }));
     const vault = {

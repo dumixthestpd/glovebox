@@ -296,3 +296,38 @@
   object-fit: contain;
   margin: var(--size-4-2) auto;
 }
+
+.pocket-codex-file-review small {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+
+.pocket-codex-file-review textarea {
+  width: 100%;
+  margin-block: var(--size-4-2);
+}
+
+.pocket-codex-file-review pre {
+  max-height: 20vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.pocket-codex-file-review .pocket-codex-attachment-preview {
+  max-height: 21vh;
+}
+
+.pocket-codex-file-review canvas[hidden] {
+  display: none;
+}
+
+.pocket-codex-file-review canvas {
+  max-width: 100%;
+  height: auto;
+}
+
+.pocket-codex-file-review .modal-button-container {
+  position: sticky;
+  bottom: 0;
+  background: var(--background-primary);
+}

@@ -15,13 +15,13 @@ describe('mobile vault targeting', () => {
     for (const part of ['', 'xx', 'aa']) expect(() => uniqueRange('aaa', part)).toThrow();
   });
 
-  it('rejects paths outside visible Markdown files before resolving a file', async () => {
+  it('rejects paths outside visible Vault files before resolving a file', async () => {
     const getFileByPath = jest.fn();
     const device = new MobileVault({
       workspace: { getActiveFile: () => null },
       vault: { getFileByPath },
     } as unknown as App);
-    for (const path of ['../note.md', '/note.md', '.obsidian/test.md', 'a/.hidden.md', 'a/../b.md', 'data.json']) {
+    for (const path of ['../note.md', '/note.md', '.obsidian/test.md', 'a/.hidden.md', 'a/../b.md', 'a//file', '.obsidian/data.json']) {
       await expect(device.call({ action: 'read', path })).resolves.toMatchObject({ ok: false });
     }
     expect(getFileByPath).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ it.each(['disk changed', 'save failed', 'disk mismatch', 'verified'])('checks lo
   }
 });
 
-it.each(['Save attachment', 'Reject'])('requires review to deliver a PDF: %s', async decision => {
+it.each(['Accept', 'Reject'])('requires review to deliver a PDF: %s', async decision => {
   const { Modal } = await import('obsidian');
   const path = 'Figures/result 1.pdf';
   const bytes = Buffer.from('%PDF-1.7\n%%EOF');
@@ -150,7 +150,7 @@ it.each(['Save attachment', 'Reject'])('requires review to deliver a PDF: %s', a
     Object.assign(this, {
       contentEl: {
         createEl: () => ({}),
-        createDiv: () => ({ createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
+        createDiv: () => ({ querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
       }, setTitle: jest.fn(), close: () => this.onClose(),
     });
     this.onOpen();
@@ -164,4 +164,57 @@ it.each(['Save attachment', 'Reject'])('requires review to deliver a PDF: %s', a
   } finally {
     open.mockRestore();
   }
+});
+
+it.each(['Accept', 'Reject', 'Request changes', 'sync', 'cancel'])('reviews existing binary files in place: %s', async decision => {
+  const { Modal } = await import('obsidian');
+  const file = { path: 'Data/notes.bin', stat: { size: 3 } };
+  let disk = Buffer.from([0, 1, 2]);
+  const modifyBinary = jest.fn(async (_file, bytes) => { disk = Buffer.from(bytes); });
+  const vault = {
+    getFileByPath: () => file, getFiles: () => [file, { path: '.obsidian/test' }],
+    readBinary: async () => Uint8Array.from(disk).buffer, modifyBinary,
+  };
+  const device = new MobileVault({ workspace: { getActiveFile: () => file, getLeavesOfType: () => [] }, vault } as unknown as App);
+  expect(await device.call({ action: 'find' })).toMatchObject({ paths: [file.path] });
+  const read = await device.call({ action: 'read', path: file.path }) as { revision: string; base64: string };
+  expect(read.base64).toBe(disk.toString('base64'));
+  const request = { action: 'edit_file', path: file.path, revision: read.revision, filename: 'edited.bin', base64: 'AAME' };
+  expect(await device.call({ ...request, revision: 'wrong' })).toMatchObject({ ok: false });
+  const buttons: Record<string, { onclick?: () => void }> = {};
+  const feedback = { value: '' };
+  const open = jest.spyOn(Modal.prototype, 'open').mockImplementation(function (this: InstanceType<typeof Modal>) {
+    Object.assign(this, {
+      contentEl: {
+        createEl: (tag: string) => tag === 'textarea' ? feedback : {},
+        createDiv: () => ({ querySelectorAll: () => [], createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }),
+      }, setTitle: jest.fn(), close: () => this.onClose(),
+    });
+    this.onOpen();
+    expect(modifyBinary).not.toHaveBeenCalled();
+    feedback.value = 'Keep the first byte';
+    if (decision === 'sync') disk = Buffer.from([0, 5, 6]);
+    if (decision === 'cancel') device.cancel();
+    buttons[decision === 'sync' || decision === 'cancel' ? 'Accept' : decision].onclick!();
+  });
+  try {
+    const result = await device.call(request);
+    expect(result).toMatchObject(decision === 'Request changes'
+      ? { status: 'revise', feedback: feedback.value, saved: false }
+      : { status: decision === 'sync' ? 'changed' : decision === 'Accept' ? 'applied' : 'rejected' });
+    expect(modifyBinary).toHaveBeenCalledTimes(decision === 'Accept' ? 1 : 0);
+    expect([...disk]).toEqual(decision === 'Accept' ? [0, 3, 4] : decision === 'sync' ? [0, 5, 6] : [0, 1, 2]);
+    expect(await device.call(request)).toMatchObject({ ok: false });
+  } finally {
+    open.mockRestore();
+  }
+});
+
+it('reads visible Canvas files as text', async () => {
+  const file = { path: 'My.canvas' };
+  const device = new MobileVault({
+    workspace: { getActiveFile: () => file, getLeavesOfType: () => [] },
+    vault: { getFileByPath: () => file, read: async () => '{"nodes":[]}' },
+  } as unknown as App);
+  expect(await device.call({ action: 'read' })).toMatchObject({ ok: true, text: '{"nodes":[]}' });
 });

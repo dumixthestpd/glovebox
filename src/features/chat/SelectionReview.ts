@@ -137,9 +137,13 @@ export function renderReviewFields(
   const input = contentEl.createEl('textarea');
   input.value = replacement;
   input.rows = 7;
+  return { input, ...renderReviewActions(contentEl) };
+}
+
+export function renderReviewActions(contentEl: HTMLElement) {
   const feedback = contentEl.createEl('textarea');
   feedback.placeholder = 'What should change? Add a citation or instructions here.';
   feedback.rows = 2;
   const actions = contentEl.createDiv({ cls: 'modal-button-container' });
-  return { input, feedback, actions };
+  return { feedback, actions };
 }

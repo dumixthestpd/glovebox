@@ -19,13 +19,16 @@ npm run build:daemon
 3. Use a trusted private connection and an authenticated host. Configure the daemon URL under Glovebox settings. Keep network access private. See [daemon setup](daemon/README.md).
 4. Enable Codex and start a fresh mobile conversation. Earlier conversations can lack the new tools. The current device must stay connected for edits and transfers.
 
-## Files and images
+## Device file review
 
-Ask the agent to export a chart as `chart.png` in its working directory and offer it to your Vault. Glovebox shows a preview and destination. Choose **Save attachment** or **Reject**. After saving, the agent receives the Vault-relative path and can propose a separate Markdown embed for review.
+**Accept** saves one edit on the device and verifies the result. **Request changes** sends feedback to the same turn without saving. **Reject** closes the proposal. These decisions apply to text, file replacements and new attachments.
 
-- `mobile_deliver` transfers a single PNG, JPEG, WebP or PDF up to 8 MiB. Use a simple ASCII filename at the workspace root. Host links, hidden files and paths outside that directory are rejected.
-- Image generation requires a model and host with that capability or a configured image MCP server. Glovebox does not include an image generation service. Copy generated files into the isolated working directory before offering them.
-- Obsidian selects the destination using your attachment settings. The device checks for collisions, creates the file and reads back the bytes. If saving is uncertain, check the destination before retrying. WebDAV sync and conflict handling run independently.
+- `mobile_find` lists visible Vault files. `mobile_read` returns a revision for the most recently read file. Use `mobile_replace` for a unique text passage, including CSV and Canvas text.
+- For binary or long files, reading sends a temporary working copy to the paired host. `mobile_edit_file` proposes a same-extension replacement at the original device path. The host attempts to remove staged inputs when the turn ends. Agent-created outputs can persist. Keep sensitive data off untrusted hosts.
+- `mobile_deliver` proposes a new file using the device attachment settings. Supply one filename at the workspace root. Host symlinks, hard links and nested paths are rejected.
+- Files are limited to 8 MiB. Hidden paths, including `.obsidian`, are excluded. Image previews, optional PDF pages and byte comparisons help inspect changes. Other formats may only show metadata and a byte summary. File editing depends on tools available on the host.
+- Obsidian processes closed text edits through `Vault.process`. For binary replacements Glovebox checks the original bytes before writing and verifies the result afterwards. A concurrent sync can still race with that write. Check the file before retrying an uncertain save.
+- Image generation requires a supporting model or a configured service. Export a generated image into the code workspace and use the same review flow.
 
 The host uses a persistent code directory under `~/.pocket-codex/workspaces/` per Vault and device. Back up code you wish to keep before removing an inactive workspace. The shell write sandbox does not restrict every file read or external MCP action. A managed Codex Cloud job has no direct device connection.
 

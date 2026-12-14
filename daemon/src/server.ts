@@ -14,7 +14,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
-import { prepareDelivery } from './delivery';
+import { prepareDelivery, stageDeviceFile } from './delivery';
 import { mobileWorkspace } from './mobileWorkspace';
 import { authorizeClient } from './config';
 import { releaseIdleWriter } from './writer';
@@ -64,6 +64,7 @@ interface RuntimeHost {
   ownerSocket: WebSocket | null;
   lastSeen: number;
   queryRunning: boolean;
+  stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
 }
 
@@ -327,18 +328,27 @@ export class PocketCodexServer {
       ownerSocket: socket,
       lastSeen: Date.now(),
       queryRunning: false,
+      stagedFiles: new Set(),
       lastConversation: null,
     };
     if (params.mobileVault && providerId === 'codex' && runtime.setMobileVaultHandler) {
       const workspace = mobileWorkspace(this.options.vaultPath, host.clientId);
       runtime.setMobileVaultHandler(async request => {
-        const args = request as { action: string; filename?: unknown };
-        if (args.action !== 'deliver') return this.bridgeCallback(host, 'mobileVault', request);
+        const args = request as { action: string; filename?: unknown; path?: string; revision?: string };
         const owner = host.ownerSocket;
+        if (!owner || !host.queryRunning) return null;
         try {
+          if (args.action === 'read') {
+            const result = await this.bridgeCallback(host, 'mobileVault', request);
+            if (owner !== host.ownerSocket || !host.queryRunning) return null;
+            return await stageDeviceFile(workspace, result, host.stagedFiles);
+          }
+          if (args.action !== 'deliver' && args.action !== 'edit_file') return this.bridgeCallback(host, 'mobileVault', request);
           const payload = await prepareDelivery(workspace, args.filename);
-          if (!owner || host.ownerSocket !== owner) return null;
-          return this.bridgeCallback(host, 'mobileVault', payload);
+          if (host.ownerSocket !== owner || !host.queryRunning) return null;
+          return this.bridgeCallback(host, 'mobileVault', {
+            ...payload, action: args.action, path: args.path, revision: args.revision,
+          });
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : 'File unavailable' };
         }
@@ -427,6 +437,9 @@ export class PocketCodexServer {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });
       } finally {
         host.queryRunning = false;
+        const staged = [...host.stagedFiles];
+        host.stagedFiles.clear();
+        await Promise.allSettled(staged.map(remove => remove()));
       }
     })();
 
