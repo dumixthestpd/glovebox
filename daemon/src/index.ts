@@ -9,6 +9,7 @@ import { ProviderWorkspaceRegistry } from '../../src/core/providers/ProviderWork
 import { registerBuiltInProviders } from '../../src/providers';
 import { loadConfig, parseCliArgs, printUsage } from './config';
 import { createHeadlessPlugin } from './headlessPlugin';
+import { changeGrant } from './mobileWorkspace';
 import { createNodeVaultApp } from './nodeVaultApp';
 import { PocketCodexServer } from './server';
 
@@ -17,6 +18,12 @@ const log = (message: string): void => {
 };
 
 async function main(): Promise<void> {
+  if (process.argv[2] === '--project-folder') {
+    const [id, mode, folder, host] = process.argv.slice(3);
+    changeGrant(id, mode, folder, host);
+    log('Updated project access. Restart the daemon to revoke existing runtime permissions.');
+    return;
+  }
   const options = parseCliArgs(process.argv.slice(2));
   if (options.help) {
     printUsage();

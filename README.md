@@ -44,22 +44,38 @@ Use the arrows to jump between changes. The header shows the line and change num
 
 ## Vault workspaces on the Mac
 
-Glovebox uses the open Obsidian Vault name. Under `~/Glovebox/<Vault name>/`, code runs in `workspace/<device key>/` and Codex transcripts live in `sessions/<device key>/`. Each key is stable for the same host root, paired client and Vault name. Distinct devices keep separate drafts. The scope key includes the real host Vault path, the paired client ID and the mobile Vault name. Use distinct names for two mobile Vaults paired with the same Mac Vault and client.
+Development build 0.1.0-dev.8 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
-Codex runtime state lives in `~/.glovebox/<device key>/`, outside the code folder. The runtime links the daemon account’s login, configuration and skills from its CODEX_HOME or ~/.codex. A provider-specific CODEX_HOME override does not select a different account in device mode. Never sync or share this private runtime directory. Vault notes and Obsidian chat records stay on the device. Older clients use the configured host folder name. Start a new conversation after upgrading or renaming a Vault. Existing sessions stay in their original locations.
+The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
+Device notes come from the open Obsidian Vault. The mobile plugin keeps its conversation metadata in the existing `.claudian` directory. Preserve that directory during a Vault move. Project selection is local to each device. The host supports Codex device editing only. Keep the daemon on a trusted private network. Pairing checks client ID and source address. A Vault name is a routing label, not a separate authentication factor.
 
-## Vault settings (dev.7)
+## Project permissions
 
-Install the matching daemon and client. In a mobile Codex tab, tap **Mac workspace** above the composer. Use **Choose** to give this Vault a dedicated writable project inside Documents, Desktop, Downloads, Developer, or Projects. Use **Link folder** for up to eight separate reference folders, then tap **Save workspace**. **Use default** returns to the private per-device workspace. Changes apply on the next turn. Each device remembers its own selection for each Vault. All tabs and future chats in that Vault use the same folders. A running turn finishes in its original workspace. When upgrading from dev.6, choose folders once per Vault. Older chat-specific grants stay inactive.
+By default, shell commands use the Codex `glovebox` profile with workspace writes, minimal runtime reads, no network and no extra temporary roots. MCP servers use their own permissions. Never grant access to folders containing private data, synced Vaults or unrelated projects. Selecting a write grant allows changes on the Mac without the device review step.
 
-Codex can modify the selected Mac project without the device review step. Keep synced Vault copies out of that project. The configured host Vault, its ancestors and descendants, hidden paths, and symbolic links are excluded. Linked folders are read-only for the Codex shell. They guide the model's search. The shell can still read other Mac files, and MCP tools have their own permissions. Switching folders preserves conversation history. Start a fresh chat when you want to leave old context behind. Codex loads project settings according to its own project trust rules.
+Run the following on the Mac with the daemon stopped. Set DAEMON to pocket-codexd.cjs, CONFIG to the daemon JSON path, HOST to its configured host folder, and ID to the project UUID from list.
+
+```sh
+python3 scripts/glovebox-projects.py list --config "$CONFIG"
+node "$DAEMON" --project-folder "$ID" read "$HOME/Documents/ResearchPapers" "$HOST"
+node "$DAEMON" --project-folder "$ID" write "$HOME/Documents/Projects/Slides" "$HOST"
+node "$DAEMON" --project-folder "$ID" revoke "$HOME/Documents/ResearchPapers" "$HOST"
+```
+
+Use real subfolders of Documents, Desktop, Downloads, Developer or Projects. Hidden paths, symlinks, the host root and Documents/Obsidian are excluded. Restart the daemon to apply changes to running clients. On mobile tap **Mac workspace**, then **Choose** or **Link folder**, then **Save workspace**. Only explicitly granted folders appear. Up to eight references can be selected. If a grant was revoked, remove the link or choose **Use default**. Start a fresh chat to leave old conversation context behind.
+
+## Mobile dictation
+
+Tap **Voice** and allow microphone access. Tap **Stop** to transcribe or **Cancel** to discard. Recording stops after 115 seconds. If microphone access fails, **Audio** lets you choose a short recording. Speech is converted to mono PCM on the device and sent to the paired Mac. The server processes audio in memory and inserts text at the cursor without sending the message. Cancel during processing discards the response. The Mac worker exits after the request. Use encrypted private transport.
+
+On Apple Silicon, reuse a local Qwen3-ASR model and a Python environment with `mlx-audio` installed. The tested combination is Qwen3-ASR 1.7B 4-bit and `mlx-audio==0.6.10`. Set `GLOVEBOX_VOICE_PYTHON` to the absolute path of that Python executable and `GLOVEBOX_QWEN_MODEL` to the absolute path of its local model folder containing config.json and the weights. Set both in the daemon's environment and restart it. Without a configured model, text chat still works. Dictation does not download weights or use a cloud fallback.
 
 ### Install an MCP server
 
-In a fresh chat, ask to install Zotero or Sequential Thinking, or choose **Mac workspace → Manage → Review**. The Mac prepares a fixed-version installation and waits for **Confirm installation**. Cancel or dismiss to leave the configuration unchanged. Confirming affects all sessions using that Mac account's shared Codex settings. Open a new chat to load the server.
+In a fresh chat, ask to install Zotero or Sequential Thinking, or choose **Mac workspace → Manage → Review**. The Mac prepares a fixed-version installation and waits for **Confirm installation**. Cancel or dismiss to leave the configuration unchanged. Confirming registers the tool in this project's private Codex settings. Package installation affects the host account. Open a new chat to load the server.
 
-The included installers use uv for local read-only Zotero and npm for Sequential Thinking. Both require the corresponding package manager on the daemon's PATH. For other servers, use Codex on the Mac. The installer accepts preset names only. To remove a registration run `codex mcp remove zotero` or `codex mcp remove sequential-thinking` on the Mac. Package files remain installed.
+The included installers use uv for local read-only Zotero and npm for Sequential Thinking. Both require the corresponding package manager on the daemon's PATH. For other servers, use Codex on the Mac. The installer accepts preset names only. Set CODEX_HOME to the project's hidden codex directory before running Codex CLI. To remove a registration run `codex mcp remove zotero` or `codex mcp remove sequential-thinking` on the Mac. Package files remain installed.
 
 ### Mobile chat titles
 

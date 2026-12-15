@@ -79,12 +79,13 @@ function createRemoteRuntime(plugin: PocketCodexPlugin, providerId: ProviderId, 
 }
 
 class RemoteConversationHistoryService implements ProviderConversationHistoryService {
-  constructor(private readonly providerId: ProviderId) {}
+  constructor(private readonly providerId: ProviderId, private readonly plugin: PocketCodexPlugin) {}
 
   async hydrateConversationHistory(conversation: Conversation): Promise<void> {
     if (conversation.messages.length > 0) return;
     try {
       const params: HistoryHydrateParams = {
+        vaultName: this.plugin.app.vault.getName(),
         providerId: this.providerId,
         conversation: {
           id: conversation.id,
@@ -302,7 +303,7 @@ export function registerRemoteProviders(plugin: PocketCodexPlugin): void {
       createTitleGenerationService: () => new RemoteTitleGenerationService(),
       createInstructionRefineService: () => new RemoteInstructionRefineService(),
       createInlineEditService: () => new RemoteInlineEditService(),
-      historyService: new RemoteConversationHistoryService(spec.providerId),
+      historyService: new RemoteConversationHistoryService(spec.providerId, plugin),
       taskResultInterpreter: new RemoteTaskResultInterpreter(),
     };
 

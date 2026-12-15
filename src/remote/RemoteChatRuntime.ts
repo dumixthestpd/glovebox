@@ -422,7 +422,13 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   // -------------------------------------------------------------------------
 
+  private reconnecting?: Promise<void>;
+
   private async ensureRuntime(): Promise<string> {
+    if (this.runtimeId && !this.disposed) {
+      await this.client.ensureConnected?.();
+      await this.reconnecting;
+    }
     if (this.disposed) {
       throw new Error('Runtime has been disposed');
     }
@@ -481,7 +487,13 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   /** Re-attach to the server-side runtime after a reconnect. */
-  async reattach(): Promise<void> {
+  reattach(): Promise<void> {
+    const current = this.attachRuntime();
+    this.reconnecting = current;
+    return current;
+  }
+
+  private async attachRuntime(): Promise<void> {
     const runtimeId = this.runtimeId;
     if (!runtimeId || this.disposed) return;
     try {
@@ -490,10 +502,10 @@ export class RemoteChatRuntime implements ChatRuntime {
         fromSeq: this.lastEventSeq,
       } satisfies RuntimeAttachParams);
 
+      if (this.runtimeId !== runtimeId) return;
       if (!result.found) {
         // Daemon restarted: server runtime is gone. Surface as a closed stream.
-        this.runtimeId = null;
-        this.lastEventSeq = 0;
+        this.releaseRuntime();
         this.setReady(false);
         this.activeQueue?.close();
         this.activeQueue = null;

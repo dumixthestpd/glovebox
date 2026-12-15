@@ -216,3 +216,39 @@
   text-align: start;
   background: var(--background-secondary);
 }
+
+.pocket-codex-input-container .glovebox-voice-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.pocket-codex-input-container:not(.pocket-codex-host-active) .glovebox-voice-row,
+.glovebox-voice-row [hidden] {
+  display: none;
+}
+
+.glovebox-voice-row .pocket-codex-host-choice {
+  flex: 1;
+  min-width: 0;
+}
+
+.glovebox-voice-row button:not(.pocket-codex-host-choice):not([hidden]) {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 40px;
+  padding: 0 9px;
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  font-size: var(--font-ui-small);
+}
+
+.glovebox-voice-row button.is-recording {
+  color: var(--text-error);
+}
+
+.glovebox-voice-row button svg {
+  width: 17px;
+  height: 17px;
+}

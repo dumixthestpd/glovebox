@@ -28,6 +28,7 @@ import type { AutoTurnResult } from '../../../core/runtime/types';
 import { TOOL_AGENT_OUTPUT } from '../../../core/tools/toolNames';
 import type { ChatMessage, Conversation, PocketCodexSettings, StreamChunk } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
+import { mountDictation } from '../../../remote/Dictation';
 import { WorkspaceSelection } from '../../../remote/WorkspaceSelection';
 import { mountWorkspaceButton } from '../../../remote/WorkspaceSettings';
 import { SlashCommandDropdown } from '../../../shared/components/SlashCommandDropdown';
@@ -526,10 +527,11 @@ export function createTab(options: TabCreateOptions): TabData {
 
   const contentEl = containerEl.createDiv({ cls: 'pocket-codex-tab-content pocket-codex-hidden' });
 
+  let cancelDictation: (() => void) | undefined;
   const state = new ChatState({
     onStreamingStateChanged: onStreamingChanged,
     onAttentionChanged: onAttentionChanged,
-    onConversationChanged: onConversationIdChanged,
+    onConversationChanged: value => { cancelDictation?.(); onConversationIdChanged?.(value); },
   });
 
   // Create subagent manager with no-op callback.
@@ -642,6 +644,9 @@ export function createTab(options: TabCreateOptions): TabData {
     const selection = WorkspaceSelection.forVault(plugin.app);
     dom.eventCleanups.push(mountWorkspaceButton(plugin.app, dom.inputContainerEl, selection,
       () => !state.isStreaming && !state.isCreatingConversation));
+    const voice = mountDictation(dom.inputContainerEl, dom.inputEl);
+    cancelDictation = voice.cancel;
+    dom.eventCleanups.push(voice.dispose);
   }
   return tab;
 }

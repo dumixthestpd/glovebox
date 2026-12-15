@@ -27,13 +27,13 @@ it('groups code and session data by device vault and rejects path components', (
     const vault = join(home, 'Research');
     mkdirSync(vault);
     const first = mobileWorkspace(vault, 'phone', home);
-    expect(first).toContain('/Glovebox/Research/workspace/');
+    expect(first).toContain('/Glovebox/Research/workspace');
     const next = mobileWorkspace(vault, 'phone', home, 'Lab notes');
-    expect(next).toContain('/Glovebox/Lab notes/workspace/');
+    expect(next).toContain('/Glovebox/Lab notes/workspace');
     expect(next).not.toBe(first);
     const scope = mobileScope(vault, 'phone', home, 'Lab notes');
     expect(realpathSync(join(scope.codexHome, 'sessions'))).toBe(scope.sessions);
-    expect(scope.sessions).toContain('/Glovebox/Lab notes/sessions/');
+    expect(scope.sessions).toContain('/.glovebox/projects/');
     expect(scope.codexHome).not.toBe(mobileScope(vault, 'phone', home).codexHome);
     expect(scope.sessions).not.toBe(mobileScope(vault, 'tablet', home, 'Lab notes').sessions);
     for (const bad of ['../other', '.', 'a/b', 'a\\b', '.codex', '', 'a\n']) {

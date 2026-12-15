@@ -55,7 +55,7 @@ function getPersistentClientId(): string {
     const stored = window.localStorage?.getItem(CLIENT_ID_STORAGE_KEY);
     if (stored) return stored;
 
-    const next = generateId('client');
+    const next = typeof window.crypto?.randomUUID === 'function' ? 'client-' + crypto.randomUUID() : generateId('client');
     window.localStorage?.setItem(CLIENT_ID_STORAGE_KEY, next);
     return next;
   } catch {
@@ -198,6 +198,10 @@ export class RemoteClient {
 
   private openSocket(): void {
     if (!this.config) return;
+    if (this.reconnectTimer) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     this.setState('connecting');
     let ws: WebSocket;
     try {

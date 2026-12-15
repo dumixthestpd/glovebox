@@ -13,11 +13,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck && npm test -- --runInBand
+      - run: python3 scripts/test_glovebox_projects.py
       - run: npm run build && npm run build:daemon
       - uses: actions/upload-artifact@v4
         with:
           name: glovebox
           path: |
+            README.md
+            MIGRATION.md
+            scripts/glovebox-projects.py
             main.js
             manifest.json
             styles.css

@@ -291,6 +291,10 @@ export class CodexChatRuntime implements ChatRuntime {
     if (this.deviceBridge) {
       if (launchSpec.target.method === 'wsl') throw new Error('Device bridge requires a native host.');
       if (this.deviceBridge.codexHome) launchSpec.env = { ...launchSpec.env, CODEX_HOME: this.deviceBridge.codexHome };
+      const roots = (this.deviceBridge.contextPaths ?? []).map(p => JSON.stringify(p) + '="read"');
+      if (roots.length) launchSpec.args = [...launchSpec.args, '-c',
+        'permissions.glovebox.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny",'
+        + roots.join(',') + '}'];
       launchSpec.spawnCwd = this.deviceBridge.workspace;
       launchSpec.targetCwd = this.deviceBridge.workspace;
     }
@@ -433,7 +437,7 @@ export class CodexChatRuntime implements ChatRuntime {
 
         const forkResult = await this.transport!.request<ThreadForkResult>('thread/fork', {
           threadId: fork.sessionId,
-          ...(this.deviceBridge ? { cwd: this.deviceBridge.workspace, sandbox: 'workspace-write', approvalPolicy: 'never' } : {}),
+          ...(this.deviceBridge ? { cwd: this.deviceBridge.workspace, permissions: 'glovebox', approvalPolicy: 'never' } : {}),
         });
         threadId = forkResult.thread.id;
         threadTargetPath = forkResult.thread.path ?? null;
@@ -453,7 +457,7 @@ export class CodexChatRuntime implements ChatRuntime {
           threadId,
           ...(model ? { model } : {}),
           approvalPolicy: permissionMode.approvalPolicy,
-          sandbox: permissionMode.sandbox,
+          ...(this.deviceBridge ? { permissions: 'glovebox' } : { sandbox: permissionMode.sandbox }),
           ...(this.deviceBridge ? { cwd: this.deviceBridge.workspace } : {}),
           serviceTier: resolveCodexServiceTier(providerSettings.serviceTier, model, providerSettings),
           baseInstructions,
@@ -497,7 +501,7 @@ export class CodexChatRuntime implements ChatRuntime {
           threadId: existingThreadId,
           ...(model ? { model } : {}),
           approvalPolicy: permissionMode.approvalPolicy,
-          sandbox: permissionMode.sandbox,
+          ...(this.deviceBridge ? { permissions: 'glovebox' } : { sandbox: permissionMode.sandbox }),
           ...(this.deviceBridge ? { cwd: this.deviceBridge.workspace } : {}),
           serviceTier: resolveCodexServiceTier(providerSettings.serviceTier, model, providerSettings),
           baseInstructions,
@@ -602,7 +606,7 @@ export class CodexChatRuntime implements ChatRuntime {
           serviceTier,
           effort,
           summary,
-          sandboxPolicy,
+          ...(this.deviceBridge ? { permissions: 'glovebox' } : { sandboxPolicy }),
           collaborationMode,
         });
         this.currentTurnId = turnResult.turn.id;
@@ -1047,7 +1051,7 @@ export class CodexChatRuntime implements ChatRuntime {
       ...(model ? { model } : {}),
       cwd: this.launchSpec?.targetCwd ?? getVaultPath(this.plugin.app) ?? undefined,
       approvalPolicy: permissionMode.approvalPolicy,
-      sandbox: permissionMode.sandbox,
+      ...(this.deviceBridge ? { permissions: 'glovebox' } : { sandbox: permissionMode.sandbox }),
       serviceTier: resolveCodexServiceTier(providerSettings.serviceTier, model, providerSettings),
       baseInstructions,
       experimentalRawEvents: true,
@@ -1171,13 +1175,7 @@ export class CodexChatRuntime implements ChatRuntime {
       return undefined;
     }
 
-    if (this.deviceBridge) {
-      return {
-        type: 'workspaceWrite', writableRoots: [this.deviceBridge.workspace],
-        readOnlyAccess: { type: 'fullAccess' }, networkAccess: false,
-        excludeTmpdirEnvVar: true, excludeSlashTmp: true,
-      };
-    }
+    if (this.deviceBridge) return undefined;
     const mappedExternalContextPaths = this.mapRequiredHostPathsToTarget(
       externalContextPaths,
       'external context path',

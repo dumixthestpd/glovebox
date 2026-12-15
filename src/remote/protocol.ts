@@ -205,6 +205,7 @@ export interface RuntimeQueryParams {
 }
 
 export interface HistoryHydrateParams {
+  vaultName?: string;
   providerId: string;
   conversation: WireConversationRef;
 }

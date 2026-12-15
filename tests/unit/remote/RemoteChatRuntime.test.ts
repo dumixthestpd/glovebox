@@ -98,3 +98,27 @@ it('recreates a Mac runtime when the selected folder changes and fails closed on
   await expect(runtime.ensureReady()).rejects.toThrow(/workspace/i);
   runtime.cleanup();
 });
+
+it('waits for a reconnect before sending the first turn after a Mac restart', async () => {
+  let id = 0;
+  let resume!: () => void;
+  const pending = new Promise<void>(resolve => { resume = resolve; });
+  const client = {
+    ensureConnected: async () => {},
+    rpc: jest.fn(async method => {
+      if (method === 'runtime.attach') { await pending; return { found: false }; }
+      if (method === 'runtime.create') return { runtimeId: String(++id), state: {} };
+      return true;
+    }),
+    setQueryEventHandler: jest.fn(), setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+  };
+  const runtime = new RemoteChatRuntime({ client: client as never, providerId: 'codex', capabilities: {} as never });
+  await runtime.ensureReady();
+  const reconnect = runtime.reattach();
+  const ready = runtime.ensureReady();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  resume();
+  await Promise.all([reconnect, ready]);
+  expect(client.rpc).toHaveBeenLastCalledWith('runtime.call', expect.objectContaining({ runtimeId: '2' }));
+  runtime.cleanup();
+});

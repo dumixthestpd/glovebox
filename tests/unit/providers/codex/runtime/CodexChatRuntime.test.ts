@@ -2172,17 +2172,10 @@ describe('CodexChatRuntime', () => {
     expect(instructions).toContain('mobile_replace opens the review');
     expect(instructions).toContain('Do not ask for approval in chat');
     expect(mockResolveLaunchSpec.mock.results.at(-1)?.value.env.CODEX_HOME).toBe('/runtime/device');
-    expect(findCall('thread/start')[1]).toMatchObject({ cwd: '/scratch/device', sandbox: 'workspace-write' });
-    expect(findCall('turn/start')[1]).toMatchObject({
-      cwd: '/scratch/device', approvalPolicy: { granular: {
-        sandbox_approval: false, rules: false, skill_approval: false,
-        request_permissions: false, mcp_elicitations: true,
-      } },
-      sandboxPolicy: {
-        type: 'workspaceWrite', writableRoots: ['/scratch/device'], networkAccess: false,
-        excludeTmpdirEnvVar: true, excludeSlashTmp: true,
-      },
-    });
+    expect(findCall('thread/start')[1]).toMatchObject({ cwd: '/scratch/device', permissions: 'glovebox' });
+    expect(findCall('thread/start')[1]).not.toHaveProperty('sandbox');
+    expect(findCall('turn/start')[1]).toMatchObject({ cwd: '/scratch/device', permissions: 'glovebox' });
+    expect(findCall('turn/start')[1]).not.toHaveProperty('sandboxPolicy');
   });
 
   describe('steer', () => {

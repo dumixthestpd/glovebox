@@ -74,7 +74,7 @@ export class WorkspaceSettings extends Modal {
       .addButton(b => b.setButtonText('Choose').onClick(() => this.browse('work')));
     if (root) this.button('Use default', () => { delete this.draft.workspacePath; this.home(); });
     this.contentEl.createEl('small', { text: 'Codex can change files here without review. Choose a dedicated project folder.' });
-    new Setting(this.contentEl).setName('Linked folders').setDesc('Read-only references · Codex may also read other Mac files.')
+    new Setting(this.contentEl).setName('Linked folders').setDesc('Read-only folders approved on the Mac for this project.')
       .addButton(b => b.setButtonText('Link folder').onClick(() => this.browse('link')));
     for (const path of this.draft.contextPaths) {
       new Setting(this.contentEl).setName(path)
@@ -99,9 +99,9 @@ export class WorkspaceSettings extends Modal {
     this.button('Back to settings', () => this.home());
     const status = this.contentEl.createEl('p', { text: 'Loading folders…' });
     try {
-      const dir = await getRemoteClient().rpc<Directory>('host.workspaces.browse', { path });
+      const dir = await getRemoteClient().rpc<Directory>('host.workspaces.browse', { path, vaultName: this.app.vault.getName(), mode });
       if (rev !== this.revision) return;
-      status.setText(dir.path || 'Mac folders');
+      status.setText(dir.path || (dir.entries.length ? 'Approved Mac folders' : 'No folders approved. Add a grant on the Mac first.'));
       if (path) this.button('↑ Parent folder', () => this.browse(mode, dir.parent || undefined));
       if (dir.selectable) this.button(mode === 'work' ? 'Use this workspace' : 'Link this folder', () => {
         const work = mode === 'work' ? dir.path : this.draft.workspacePath;
@@ -123,12 +123,12 @@ export class WorkspaceSettings extends Modal {
   private async presets() {
     const rev = this.page('Mac MCP servers');
     this.button('Back to settings', () => this.home());
-    const status = this.contentEl.createEl('p', { text: 'Checking shared configuration…' });
+    const status = this.contentEl.createEl('p', { text: 'Checking project configuration…' });
     try {
       type Preset = { preset: string; title: string; installed: boolean };
-      const { presets } = await getRemoteClient().rpc<{ presets: Preset[] }>('host.mcp.install.presets', {});
+      const { presets } = await getRemoteClient().rpc<{ presets: Preset[] }>('host.mcp.install.presets', { vaultName: this.app.vault.getName() });
       if (rev !== this.revision) return;
-      status.setText('Available installers · changes apply to all sessions on this Mac.');
+      status.setText('Available installers · changes apply to this project.');
       for (const { preset, title, installed } of presets) {
         const row = new Setting(this.contentEl).setName(title);
         if (installed) row.setDesc('Configured');

@@ -102,7 +102,8 @@ export function validateHostFolder(input: unknown, vaultPath: string, label: str
   if (!root || resolved !== input || roots.includes(resolved) || hasSymlinkBetween(root, input)) throw new Error(`${label} folder must be a real folder inside Documents, Desktop, Downloads, Developer or Projects.`);
   if (resolved.slice(home.length).split(sep).some(part => part.startsWith('.'))) throw new Error(`${label} folder cannot be hidden.`);
   const vault = realpathSync(vaultPath);
-  if (isInside(vault, resolved) || isInside(resolved, vault)) throw new Error(`${label} folder cannot overlap the Obsidian Vault.`);
+  const notes = join(home, 'Documents', 'Obsidian');
+  if (isInside(notes, resolved) || isInside(resolved, notes) || isInside(vault, resolved) || isInside(resolved, vault)) throw new Error(`${label} folder cannot overlap the Obsidian Vault.`);
   if (resolved === join(home, '.codex') || isInside(join(home, '.codex'), resolved)
     || resolved === join(home, '.glovebox') || isInside(join(home, '.glovebox'), resolved)) {
     throw new Error(`${label} folder cannot be a Codex configuration directory.`);
@@ -141,7 +142,8 @@ function run(command: string, args: string[], cwd: string): Promise<void> {
 export class HostManagement {
   private readonly pending = new Map<string, PendingInstall>();
 
-  constructor(private readonly vaultPath: string, private readonly home = homedir()) {}
+  constructor(private readonly vaultPath: string, private readonly home = homedir(),
+    private readonly configFile = globalConfigPath(home)) {}
 
   browse(path?: unknown) { return browseHostFolders(path, this.vaultPath, this.home); }
 
@@ -174,7 +176,7 @@ export class HostManagement {
   }
 
   presets() {
-    const content = readFileSync(globalConfigPath(this.home), 'utf8');
+    const content = readFileSync(this.configFile, 'utf8');
     return Object.entries(MCP_PRESETS).map(([key, value]) => ({
       preset: key,
       title: value.title,
@@ -188,11 +190,11 @@ export class HostManagement {
     if (typeof preset !== 'string' || !Object.hasOwn(MCP_PRESETS, preset)) throw new Error('Choose a supported MCP preset.');
     const key = preset as McpPreset;
     const definition = MCP_PRESETS[key];
-    const content = readFileSync(globalConfigPath(this.home), 'utf8');
-    if (configHasServer(content, key)) return { installed: true, preset: key, summary: `${definition.title} is already configured in the Mac Codex settings.` };
+    const content = readFileSync(this.configFile, 'utf8');
+    if (configHasServer(content, key)) return { installed: true, preset: key, summary: `${definition.title} is already configured in this Codex configuration.` };
     const token = randomBytes(24).toString('hex');
     this.pending.set(token, { preset: key, clientId, expiresAt: Date.now() + 5 * 60_000 });
-    return { installed: false, preset: key, token, summary: `${definition.summary} This updates the Mac's shared ~/.codex/config.toml after you confirm.` };
+    return { installed: false, preset: key, token, summary: `${definition.summary} This updates the active Codex configuration after you confirm.` };
   }
 
   async commitInstall(token: unknown, clientId: string) {
@@ -203,7 +205,7 @@ export class HostManagement {
     this.pending.delete(token);
     const home = this.home;
     const definition = MCP_PRESETS[pending.preset];
-    const configPath = globalConfigPath(home);
+    const configPath = this.configFile;
     const previous = readFileSync(configPath, 'utf8');
     if (configHasServer(previous, pending.preset)) return { message: `${definition.title} is already configured.` };
     if (pending.preset === 'sequential-thinking') {
@@ -243,7 +245,7 @@ export class HostManagement {
       }
       rmdirSync(lockDir);
     }
-    return { message: `${definition.title} installed and registered in the shared Mac Codex settings. Start a new conversation to load it.` };
+    return { message: `${definition.title} installed and registered in the active Codex configuration. Start a new conversation to load it.` };
   }
 
   private expire() {
