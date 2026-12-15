@@ -274,7 +274,7 @@
     },
     "maxTabs": {
       "name": "Maximum chat tabs",
-      "desc": "Maximum number of concurrent chat tabs (3-10). Each tab uses a separate Claude session.",
+      "desc": "Maximum number of concurrent chat tabs (3-10). Each chat tab has its own conversation.",
       "warning": "More than 5 tabs may impact performance and memory usage."
     },
     "useThemeNativeAppearance": {
@@ -295,7 +295,7 @@
     },
     "chatViewPlacement": {
       "name": "Open Glovebox in",
-      "desc": "Choose where the chat panel opens when it is created",
+      "desc": "Move the current chat or choose where to open it next time.",
       "rightSidebar": "Right sidebar",
       "leftSidebar": "Left sidebar",
       "mainTab": "Main editor tab"

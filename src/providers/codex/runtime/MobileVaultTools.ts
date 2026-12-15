@@ -28,7 +28,7 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
       },
     });
   };
-  add('install_mcp', 'Request Mac-wide MCP installation after device approval. Presets: zotero, sequential-thinking. Only for an explicit user request. Never retry a rejected or uncertain install.', ['preset'], ['preset']);
+  add('install_mcp', 'Request a project MCP with device approval. Presets: zotero, sequential-thinking, openalex, pubchem, calculator. The last three send arguments to a third-party service. Use only public search terms or examples with hosted tools. Only for an explicit user request. Never retry a rejected or uncertain install.', ['preset'], ['preset']);
   add('deliver', 'Propose creating a new file on the device. Save or copy the export to the workspace root first. Pass a simple filename, up to 8 MiB. Never auto-retry an uncertain transfer.', ['filename'], ['filename']);
   add('find', 'Find visible device Vault file paths by optional path substring and return the active path.', ['query'], []);
   add('read', 'Read a visible Vault file and revision. Returns text or a working filename for binary and long files up to 8 MiB. The copy expires at turn end. Omit path for active note.', ['path'], []);

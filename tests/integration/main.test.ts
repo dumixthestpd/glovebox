@@ -1,5 +1,5 @@
 
-import { Notice } from 'obsidian';
+import { Notice, Platform } from 'obsidian';
 
 import { ProviderSettingsCoordinator } from '@/core/providers/ProviderSettingsCoordinator';
 import { TOOL_SUBAGENT } from '@/core/tools/toolNames';
@@ -743,6 +743,69 @@ describe('PocketCodexPlugin', () => {
   });
 
   describe('activateView', () => {
+    it('opens a mobile chat in a native tab without replacing the current editor', async () => {
+      await plugin.onload();
+      const wasMobile = Platform.isMobile;
+      Object.assign(Platform, { isMobile: true });
+      try {
+        await plugin.activateView();
+        expect(mockApp.workspace.getLeaf).toHaveBeenCalledWith('tab');
+        expect(mockApp.workspace.getRightLeaf).not.toHaveBeenCalled();
+      } finally { Object.assign(Platform, { isMobile: wasMobile }); }
+    });
+
+    it('moves the same mobile chat leaf beside the note, closes the drawer and reuses the split', async () => {
+      await plugin.onload();
+      const wasMobile = Platform.isMobile;
+      Object.assign(Platform, { isMobile: true });
+      const ws = mockApp.workspace;
+      ws.rightSplit = { collapse: jest.fn() };
+      ws.rootSplit = {};
+      mockApp.loadLocalStorage = jest.fn(() => 'main-split-right');
+      const source = { removeChild: jest.fn(), insertChild: jest.fn(), children: [] as any[] };
+      const chat = { parent: source, getRoot: jest.fn(() => ws.rightSplit), detach: jest.fn() };
+      source.children.push(chat);
+      const target = { insertChild: jest.fn(), children: [] as any[] };
+      const blank = { parent: target, detach: jest.fn(), view: { getViewType: () => 'empty' } };
+      target.children.push(blank);
+      ws.getLeavesOfType.mockReturnValue([chat]);
+      ws.getLeaf.mockReturnValue(blank);
+      try {
+        await plugin.activateView();
+        expect(ws.getLeaf).toHaveBeenCalledWith('split', 'vertical');
+        expect(ws.rightSplit.collapse).toHaveBeenCalled();
+        expect(source.removeChild).toHaveBeenCalledWith(chat);
+        expect(target.insertChild).toHaveBeenCalledWith(0, chat);
+        expect(blank.detach).toHaveBeenCalledTimes(1);
+        expect(chat.detach).not.toHaveBeenCalled();
+        expect(ws.revealLeaf).toHaveBeenCalledWith(chat);
+        chat.getRoot.mockReturnValue(ws.rootSplit);
+        await plugin.activateView();
+        expect(ws.getLeaf).toHaveBeenCalledTimes(1);
+      } finally { Object.assign(Platform, { isMobile: wasMobile }); }
+    });
+
+    it('returns a split chat to the last note group when several groups exist', async () => {
+      await plugin.onload();
+      const ws = mockApp.workspace;
+      ws.rootSplit = {};
+      const old = { removeChild: jest.fn(), insertChild: jest.fn(), children: [] as any[] };
+      const chat = { parent: old, getRoot: () => ws.rootSplit };
+      old.children.push(chat);
+      const note = { parent: {}, getViewState: () => ({ state: { file: 'current.md' } }) };
+      const first = { parent: {}, getViewState: () => ({ state: { file: 'other.md' } }) };
+      ws.activeLeaf = chat;
+      ws.getActiveFile = () => ({ path: 'current.md' });
+      ws.iterateRootLeaves = (visit: (item: unknown) => void) => [first, note, chat].forEach(visit);
+      ws.setActiveLeaf = jest.fn();
+      ws.getLeavesOfType.mockReturnValue([chat]);
+      ws.getLeaf.mockReturnValue(null);
+      const { openChat } = await import('@/features/chat/ui/chatPlacement');
+      await openChat(mockApp, 'main-tab', true);
+      expect(ws.setActiveLeaf).toHaveBeenCalledWith(note, { focus: false });
+      expect(old.removeChild).not.toHaveBeenCalled();
+    });
+
     it('should reveal existing leaf if view already exists', async () => {
       const mockLeaf = { id: 'existing-leaf' };
       mockApp.workspace.getLeavesOfType.mockReturnValue([mockLeaf]);

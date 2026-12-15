@@ -19,6 +19,12 @@ npm run build:daemon
 3. Use a trusted private connection and an authenticated host. Configure the daemon URL under Glovebox settings. Keep network access private. See [daemon setup](daemon/README.md).
 4. Enable Codex and start a fresh mobile conversation. Earlier conversations can lack the new tools. The current device must stay connected for edits and transfers.
 
+## Chat tabs and split view
+
+On mobile, the default is a main editor tab. In **Settings → Glovebox → General → Open Glovebox in**, choose **Main editor tab**, **Beside editor (split)**, or either sidebar. A split keeps both the document and the chat interactive. Layout preferences are saved locally for this Vault. A previously configured left sidebar or split is preserved until you choose another placement.
+
+The commands **Open chat in a tab**, **Open chat beside the editor** and **Open chat in the right sidebar** also save the choice. They move the current chat with its draft. Use the tab’s close control to close the view. The + inside Glovebox starts another conversation. On versions that cannot move live views, save the draft and reopen Glovebox.
+
 ## Device file review
 
 **Accept** saves one edit on the device and verifies the result. **Request changes** sends feedback to the same turn without saving. **Reject** closes the proposal. These decisions apply to text, file replacements and new attachments.
@@ -44,7 +50,7 @@ Use the arrows to jump between changes. The header shows the line and change num
 
 ## Vault workspaces on the Mac
 
-Development build 0.1.0-dev.8 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.9 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
@@ -73,9 +79,19 @@ On Apple Silicon, reuse a local Qwen3-ASR model and a Python environment with `m
 
 ### Install an MCP server
 
-In a fresh chat, ask to install Zotero or Sequential Thinking, or choose **Mac workspace → Manage → Review**. The Mac prepares a fixed-version installation and waits for **Confirm installation**. Cancel or dismiss to leave the configuration unchanged. Confirming registers the tool in this project's private Codex settings. Package installation affects the host account. Open a new chat to load the server.
+In **Mac workspace → MCP servers → Manage**, choose **Review** and read the destination and scope before selecting **Confirm installation**. The agent can request these presets by name and waits for the same review. Cancel leaves the configuration unchanged. After confirming, start a fresh chat to load the server.
 
-The included installers use uv for local read-only Zotero and npm for Sequential Thinking. Both require the corresponding package manager on the daemon's PATH. For other servers, use Codex on the Mac. The installer accepts preset names only. Set CODEX_HOME to the project's hidden codex directory before running Codex CLI. To remove a registration run `codex mcp remove zotero` or `codex mcp remove sequential-thinking` on the Mac. Package files remain installed.
+| Preset | Use | Where it runs |
+| --- | --- | --- |
+| Zotero | Read local library metadata, annotations and PDF pages | Mac, installed with uv |
+| [OpenAlex](https://github.com/cyanheads/openalex-mcp-server) | Find papers, authors and citation networks | openalex.caseyjhand.com |
+| [PubChem](https://github.com/cyanheads/pubchem-mcp-server) | Look up compounds, structures, properties and references | pubchem.caseyjhand.com |
+| [Calculator](https://github.com/cyanheads/calculator-mcp-server) | Evaluate expressions, convert units, simplify and differentiate | calculator.caseyjhand.com |
+| Sequential Thinking | Break down multi-step reasoning | Mac, installed with npm |
+
+The three hosted presets use third-party services. They receive the arguments of each call, including search text or formulas. Keep confidential material out of requests. Review is per project and per server, with no separate prompt for every query. Registration uses Codex's native HTTP support and an explicit tool list. It requires no package or API key. Availability depends on the host.
+
+Local installers require the corresponding package manager on the daemon's PATH and install packages on the Mac. Server registration is project-specific. For other tools, set CODEX_HOME to the project's private codex directory and use the Codex CLI on the Mac. To remove a registration, run `codex mcp remove openalex` with the corresponding preset ID. Local package files remain installed.
 
 ### Mobile chat titles
 

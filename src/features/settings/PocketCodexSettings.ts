@@ -15,6 +15,7 @@ import { getAvailableLocales, getLocaleDisplayName, setLocale, t } from '../../i
 import type { Locale, TranslationKey } from '../../i18n/types';
 import { renderEnvironmentSettingsSection } from '../../shared/settings/EnvironmentSettingsSection';
 import { formatContextLimit, parseContextLimit, parseEnvironmentVariables } from '../../utils/env';
+import { chatPlacement, chooseChatPlacement } from '../chat/ui/chatPlacement';
 import type { FeatureHost } from '../FeatureHost';
 import { buildNavMappingText, parseNavMappings } from './keyboardNavigation';
 import { renderMobileCodexSettings } from './MobileCodexSettings';
@@ -285,6 +286,23 @@ export class PocketCodexSettingTab extends PluginSettingTab {
 
   private renderGeneralTab(container: HTMLElement): void {
     new Setting(container)
+      .setName(t('settings.chatViewPlacement.name'))
+      .setDesc(Platform.isMobile
+        ? 'Saved on this device. Use a split to scroll your note while chatting.'
+        : t('settings.chatViewPlacement.desc'))
+      .addDropdown((dropdown) => {
+        dropdown
+          .addOption('right-sidebar', t('settings.chatViewPlacement.rightSidebar'))
+          .addOption('left-sidebar', t('settings.chatViewPlacement.leftSidebar'))
+          .addOption('main-tab', t('settings.chatViewPlacement.mainTab'))
+          .addOption('main-split-right', 'Beside editor (split)')
+          .setValue(chatPlacement(this.plugin))
+          .onChange(async (value) => {
+            await chooseChatPlacement(this.plugin, value as ChatViewPlacement);
+          });
+      });
+
+    new Setting(container)
       .setName(t('settings.language.name'))
       .setDesc(t('settings.language.desc'))
       .addDropdown((dropdown) => {
@@ -458,23 +476,6 @@ export class PocketCodexSettingTab extends PluginSettingTab {
         });
       updateMaxTabsWarning(this.plugin.settings.maxTabs ?? 3);
     });
-
-    new Setting(container)
-      .setName(t('settings.chatViewPlacement.name'))
-      .setDesc(t('settings.chatViewPlacement.desc'))
-      .addDropdown((dropdown) => {
-        dropdown
-          .addOption('right-sidebar', t('settings.chatViewPlacement.rightSidebar'))
-          .addOption('left-sidebar', t('settings.chatViewPlacement.leftSidebar'))
-          .addOption('main-tab', t('settings.chatViewPlacement.mainTab'))
-          .addOption('main-split-right', 'Beside editor (split)')
-          .setValue(this.plugin.settings.chatViewPlacement)
-          .onChange(async (value) => {
-            await this.plugin.mutateSettings((settings) => {
-              settings.chatViewPlacement = value as ChatViewPlacement;
-            });
-          });
-      });
 
     new Setting(container)
       .setName(t('settings.enableAutoScroll.name'))

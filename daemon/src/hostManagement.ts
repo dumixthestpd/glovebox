@@ -8,6 +8,22 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 
+function hostedPreset(name: string, title: string, purpose: string, tools: string[]) {
+  const url = 'https://' + name + '.caseyjhand.com/mcp';
+  return {
+    title,
+    summary: purpose + ' This third-party service receives tool arguments at ' + url
+      + '. Use public queries only. No local package or API key is required.',
+    config: () => [
+      '[mcp_servers.' + name + ']',
+      'url = ' + JSON.stringify(url),
+      'startup_timeout_sec = 12',
+      'tool_timeout_sec = 30',
+      'enabled_tools = ' + JSON.stringify(tools),
+    ].join('\n'),
+  };
+}
+
 const MCP_PRESETS = {
   zotero: {
     title: 'Zotero local library',
@@ -20,6 +36,18 @@ const MCP_PRESETS = {
       'env = { ZOTERO_LOCAL = "true", ZOTERO_LOCAL_WRITE = "false", ZOTERO_MCP_SCHEMA_REFRESH = "0" }',
     ].join('\n'),
   },
+  openalex: hostedPreset('openalex', 'OpenAlex · literature and citations',
+    'Find publications, authors, references and citing papers.', [
+      'openalex_search_entities', 'openalex_resolve_name', 'openalex_get_citation_graph',
+      'openalex_describe_fields', 'openalex_analyze_trends',
+    ]),
+  pubchem: hostedPreset('pubchem', 'PubChem · compounds and structures',
+    'Search compound names, molecular properties and structures.', [
+      'pubchem_search_compounds', 'pubchem_get_compound_details', 'pubchem_get_compound_image',
+      'pubchem_get_compound_xrefs',
+    ]),
+  calculator: hostedPreset('calculator', 'Calculator · math and units',
+    'Calculate expressions, convert units, simplify algebra and differentiate.', ['calculate']),
   'sequential-thinking': {
     title: 'Sequential Thinking',
     summary: 'Install the official sequential-thinking MCP server 2026.8.31 with its single reasoning tool.',
@@ -215,7 +243,7 @@ export class HostManagement {
       if (!statSync(join(installRoot, 'node_modules/@modelcontextprotocol/server-sequential-thinking/dist/index.js')).isFile()) {
         throw new Error('Installed MCP package did not contain its expected entry point.');
       }
-    } else {
+    } else if (pending.preset === 'zotero') {
       await run('uv', ['tool', 'install', '--from', 'zotero-mcp-server==0.18.0', 'zotero-mcp-server'], home);
       if (!statSync(join(home, '.local/bin/zotero-mcp')).isFile()) throw new Error('Zotero MCP executable is missing after installation.');
     }

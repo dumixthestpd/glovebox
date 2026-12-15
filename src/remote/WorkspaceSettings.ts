@@ -90,7 +90,7 @@ export class WorkspaceSettings extends Modal {
         new Notice('Workspace saved for all chats in this vault.');
       } catch (error) { new Notice(String(error)); }
     }, true);
-    new Setting(this.contentEl).setName('MCP servers').setDesc('Shared Mac configuration · separate installation approval')
+    new Setting(this.contentEl).setName('MCP servers').setDesc('Review and enable tools for this Vault’s Mac project.')
       .addButton(b => b.setButtonText('Manage').onClick(() => this.presets()));
   }
 
@@ -128,7 +128,7 @@ export class WorkspaceSettings extends Modal {
       type Preset = { preset: string; title: string; installed: boolean };
       const { presets } = await getRemoteClient().rpc<{ presets: Preset[] }>('host.mcp.install.presets', { vaultName: this.app.vault.getName() });
       if (rev !== this.revision) return;
-      status.setText('Available installers · changes apply to this project.');
+      status.setText('Public search and calculation tools send queries to a third party. Keep private material in local tools.');
       for (const { preset, title, installed } of presets) {
         const row = new Setting(this.contentEl).setName(title);
         if (installed) row.setDesc('Configured');

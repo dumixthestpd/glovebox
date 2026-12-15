@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,6 +56,23 @@ describe('host workspace selection', () => {
     mkdirSync(hidden);
     expect(() => browseHostFolders(hidden, f.vault, f.home)).toThrow(/hidden/i);
     expect(() => new HostManagement(f.vault, f.home).prepareInstall('arbitrary', 'device')).toThrow(/preset/);
+  });
+
+  it.each(['openalex', 'pubchem', 'calculator'])('only registers %s with a confirmed project request', async name => {
+    const f = fixture();
+    const path = join(f.config, 'config.toml');
+    const management = new HostManagement(f.vault, f.home, path);
+    const before = readFileSync(path, 'utf8');
+    const proposal = management.prepareInstall(name, 'device');
+    expect(proposal.summary).toContain(name + '.caseyjhand.com');
+    expect(readFileSync(path, 'utf8')).toBe(before);
+    await management.commitInstall(proposal.token, 'device');
+    const installed = readFileSync(path, 'utf8');
+    expect(installed).toContain(before.trim());
+    expect(installed).toContain('https://' + name + '.caseyjhand.com/mcp');
+    expect(installed).toContain('enabled_tools = [');
+    expect(management.presets()).toContainEqual(expect.objectContaining({ preset: name, installed: true }));
+    await expect(management.commitInstall(proposal.token, 'device')).rejects.toThrow();
   });
 
   it('binds install confirmation tokens to the requesting device', async () => {

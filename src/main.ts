@@ -2,7 +2,7 @@ import { StartupProfiler } from './core/performance/StartupProfiler';
 
 StartupProfiler.finishModuleEvaluation();
 
-import type { Editor, WorkspaceLeaf } from 'obsidian';
+import type { Editor } from 'obsidian';
 import { MarkdownView, Notice, Platform, Plugin } from 'obsidian';
 
 import { ConversationRepository } from './app/conversations/ConversationRepository';
@@ -38,19 +38,18 @@ import type {
 import {
   VIEW_TYPE_POCKET_CODEX,
 } from './core/types';
-import type { ChatViewPlacement, EnvironmentScope } from './core/types/settings';
+import type { EnvironmentScope } from './core/types/settings';
 import type { DaemonPairingResult, DaemonStartResult, DaemonSupervisor } from './desktop/daemonSupervisor';
 import { isLocalDaemonHostEnabled, setLocalDaemonHostEnabled } from './desktop/localDaemonSettings';
 import { registerFileMenu } from './features/chat/fileMenu';
 import { PocketCodexView } from './features/chat/PocketCodexView';
 import { captureSelection, prepareReview } from './features/chat/SelectionReview';
-import { MobileDock } from './features/chat/ui/mobileDock';
+import { chatPlacement, chooseChatPlacement, openChat } from './features/chat/ui/chatPlacement';
 import { type InlineEditContext, InlineEditModal } from './features/inline-edit/ui/InlineEditModal';
 import { PocketCodexSettingTab } from './features/settings/PocketCodexSettings';
 import { setLocale } from './i18n/i18n';
 import type { Locale } from './i18n/types';
 import { buildCursorContext } from './utils/editor';
-import { revealWorkspaceLeaf } from './utils/obsidianCompat';
 import { getVaultPath } from './utils/path';
 
 const MOBILE_REMOTE_ONBOARDING_SEEN_KEY = 'claudian-praetor.mobileRemoteOnboardingSeen';
@@ -116,7 +115,6 @@ export default class PocketCodexPlugin extends Plugin {
   private settingsCoordinator!: SettingsCoordinator<PocketCodexSettings>;
   private conversationRepository!: ConversationRepository;
   private lastKnownTabManagerState: AppTabManagerState | null = null;
-  private mobileDock!: MobileDock;
   private daemonSupervisor: DaemonSupervisor | null = null;
   /** True when providers are remote-backed (mobile); false for local (desktop). */
   remoteMode = false;
@@ -193,9 +191,6 @@ export default class PocketCodexPlugin extends Plugin {
         void this.startMobileDaemonHost({ retry: true }).catch(() => undefined);
       }
 
-      this.mobileDock = new MobileDock(this);
-      this.registerEvent(this.app.workspace.on('layout-change', () => this.mobileDock.sync()));
-
       this.registerView(
         VIEW_TYPE_POCKET_CODEX,
         (leaf) => new PocketCodexView(leaf, this)
@@ -213,6 +208,17 @@ export default class PocketCodexPlugin extends Plugin {
           void this.activateView();
         },
       });
+
+      for (const [placement, name] of [
+        ['main-tab', 'Open chat in a tab'],
+        ['main-split-right', 'Open chat beside the editor'],
+        ['right-sidebar', 'Open chat in the right sidebar'],
+      ] as const) {
+        this.addCommand({
+          id: 'open-' + placement, name,
+          callback: () => { void chooseChatPlacement(this, placement, true); },
+        });
+      }
 
       this.addCommand({
         id: 'copy-last-interaction',
@@ -392,7 +398,6 @@ export default class PocketCodexPlugin extends Plugin {
 
   onunload(): void {
     this.isUnloading = true;
-    this.mobileDock?.clear();
     if (typeof document !== 'undefined') document.body?.classList?.remove('pocket-codex-mobile');
     if (this.sessionMetadataLoadTimer !== null) {
       window.clearTimeout(this.sessionMetadataLoadTimer);
@@ -413,44 +418,7 @@ export default class PocketCodexPlugin extends Plugin {
   }
 
   async activateView() {
-    const { workspace } = this.app;
-    let leaf = workspace.getLeavesOfType(VIEW_TYPE_POCKET_CODEX)[0];
-
-    if (!leaf) {
-      const newLeaf = this.getLeafForPlacement(this.settings.chatViewPlacement);
-      if (newLeaf) {
-        await newLeaf.setViewState({
-          type: VIEW_TYPE_POCKET_CODEX,
-          active: true,
-        });
-        leaf = newLeaf;
-      }
-    }
-
-    if (leaf) {
-      await revealWorkspaceLeaf(workspace, leaf);
-    }
-
-    this.mobileDock?.sync();
-  }
-
-  private getLeafForPlacement(placement: ChatViewPlacement): WorkspaceLeaf | null {
-    const { workspace } = this.app;
-    switch (placement) {
-      case 'main-tab':
-        return workspace.getLeaf('tab');
-      case 'main-split-right':
-        // Desktop gets a real main-area split. Mobile can't split the main
-        // area, so use the right drawer and dock it beside the editor via
-        // MobileDock CSS instead.
-        return Platform.isMobile
-          ? workspace.getRightLeaf(false)
-          : workspace.getLeaf('split', 'vertical');
-      case 'left-sidebar':
-        return workspace.getLeftLeaf(false);
-      case 'right-sidebar':
-        return workspace.getRightLeaf(false);
-    }
+    await openChat(this.app, chatPlacement(this));
   }
 
   private canCreateNewTab(): boolean {
