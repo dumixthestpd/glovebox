@@ -38,7 +38,7 @@ import type {
   StreamChunk,
   ToolCallInfo,
 } from '../core/types';
-import { authorizeFullAccess, fullAccessPrompt } from './FullAccess';
+import { authorize, fullAccessPrompt } from './FullAccess';
 import {
   type ApprovalCallbackPayload,
   type CallbackKind,
@@ -104,6 +104,59 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   private readonly app?: App;
   private canceledGeneration = 0;
+  private grant?: {id: string; expires:number};
+  private accessListeners = new Set<(expires:number) => void>();
+  private stopWatching?: () => void;
+  private authorizing = false;
+
+  onAccessChange(listener: (expires:number) => void) {
+    this.accessListeners.add(listener);
+    listener(this.grant?.expires ?? 0);
+    return () => { this.accessListeners.delete(listener); };
+  }
+
+  private updateGrant(result?: {id:string; remaining:number}) {
+    this.grant = result ? {id:result.id, expires:Date.now()+result.remaining} : undefined;
+    this.accessListeners.forEach(f => f(this.grant?.expires ?? 0));
+  }
+
+  async unlockAccess() {
+    if (!this.app || !this.mobileVault?.vaultName || this.authorizing || this.grant) throw new Error('Full access unavailable.');
+    this.authorizing = true;
+    const generation = this.canceledGeneration;
+    try {
+      const runtimeId = await this.ensureRuntime();
+      const conversation = this.conversationState;
+      const result = await authorize(this.app, this.client, {
+        kind:'session', vaultName:this.mobileVault.vaultName, runtimeId, sessionId:conversation?.sessionId ?? null,
+      });
+      if (generation !== this.canceledGeneration || this.disposed || this.runtimeId !== runtimeId ||
+          this.conversationState !== conversation || this.workspaceKey !== JSON.stringify(this.workspaceSource?.() ?? null)) {
+        void this.client.rpc('runtime.lock', {runtimeId,id:result.id}).catch(() => undefined);
+        throw new Error('Chat changed during authorization.');
+      }
+      this.updateGrant(result);
+    } finally { this.authorizing = false; }
+  }
+
+  async extendAccess() {
+    const grant = this.grant;
+    if (!grant || grant.expires <= Date.now() || !this.runtimeId) throw new Error('Unlock this chat again.');
+    const result = await this.client.rpc<{id:string; remaining:number}>('runtime.extend', {runtimeId:this.runtimeId,id:grant.id});
+    if (this.grant === grant && result.id === grant.id) this.updateGrant(result);
+  }
+
+  lockAccess() {
+    if (this.authorizing) this.canceledGeneration++;
+    if (!this.grant) return;
+    this.activeQueue?.push({k:'err',error: Date.now() >= this.grant.expires
+      ? 'Full access expired. Returned to workspace permissions.'
+      : 'Full access ended. Returned to workspace permissions.'});
+    this.cancel();
+    this.activeQueue?.close();
+    this.releaseRuntime();
+    this.setReady(false);
+  }
   private readonly mobileVault?: { readonly vaultName?: string; call: (payload: unknown) => Promise<unknown>; cancel: () => void };
   private readonly client: RemoteClient;
   private readonly capabilities: ProviderCapabilities;
@@ -157,6 +210,14 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.providerId = options.providerId;
     this.capabilities = options.capabilities;
     this.onDisposed = options.onDisposed ?? null;
+    this.stopWatching = this.client.onConnectionChange?.(state => {
+      if (state === 'disconnected' && (this.grant || this.authorizing)) {
+        this.canceledGeneration++;
+        this.activeQueue?.close();
+        this.releaseRuntime(false);
+        this.setReady(false);
+      }
+    });
   }
 
   getCapabilities(): Readonly<ProviderCapabilities> {
@@ -193,6 +254,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     conversation: ChatRuntimeConversationState | null,
     externalContextPaths?: string[],
   ): void {
+    if (this.grant && (conversation?.sessionId ?? null) !== (this.conversationState?.sessionId ?? null)) this.lockAccess();
     this.conversationState = conversation
       ? { sessionId: conversation.sessionId, providerState: conversation.providerState }
       : null;
@@ -240,15 +302,16 @@ export class RemoteChatRuntime implements ChatRuntime {
       externalContextPaths: this.externalContextPaths,
     };
 
-    let elevated = false;
     const generation = this.canceledGeneration;
     try {
-      if (this.mobileVault && fullAccessPrompt(turn.request.text)) {
-        if (!this.app) throw new Error('Authorization unavailable.');
-        params.access = await authorizeFullAccess(this.app, params, request => this.client.rpc('runtime.access.start', request));
-        elevated = true;
+      if (this.mobileVault && !this.grant && fullAccessPrompt(turn.request.text)) {
+        await this.unlockAccess();
         if (generation !== this.canceledGeneration || this.disposed || this.runtimeId !== runtimeId ||
             params.conversation !== this.conversationState) throw new Error('Authorization canceled.');
+      }
+      if (this.grant) {
+        if (Date.now() >= this.grant.expires) throw new Error('Full access expired. Send again in workspace mode.');
+        params.sessionGrant = this.grant.id;
       }
       await this.client.rpc('runtime.query', params);
 
@@ -295,7 +358,6 @@ export class RemoteChatRuntime implements ChatRuntime {
         this.activeQueue = null;
       }
       queue.close();
-      if (elevated && this.runtimeId === runtimeId) this.releaseRuntime();
     }
   }
 
@@ -315,6 +377,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   resetSession(): void {
+    this.lockAccess();
     this.conversationState = null;
     this.sessionId = null;
     this.sessionUpdates = null;
@@ -347,6 +410,9 @@ export class RemoteChatRuntime implements ChatRuntime {
   cleanup(): void {
     this.mobileVault?.cancel();
     this.disposed = true;
+    this.stopWatching?.();
+    this.updateGrant();
+    this.accessListeners.clear();
     this.onDisposed?.(this);
     this.activeQueue?.close();
     this.activeQueue = null;
@@ -354,7 +420,8 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.readyListeners.clear();
   }
 
-  private releaseRuntime() {
+  private releaseRuntime(notify = true) {
+    if (this.grant) this.updateGrant();
     const runtimeId = this.runtimeId;
     this.runtimeId = null;
     this.lastEventSeq = 0;
@@ -362,7 +429,7 @@ export class RemoteChatRuntime implements ChatRuntime {
       this.client.setQueryEventHandler(runtimeId, null);
       this.client.setRuntimeEventHandler(runtimeId, null);
       this.client.setCallbackHandler(runtimeId, null);
-      void this.client.rpc('runtime.dispose', { runtimeId }).catch(() => undefined);
+      if (notify) void this.client.rpc('runtime.dispose', { runtimeId }).catch(() => undefined);
     }
   }
 
@@ -557,6 +624,7 @@ export class RemoteChatRuntime implements ChatRuntime {
         }
         break;
       case 'disposed':
+        this.releaseRuntime(false);
         this.setReady(false);
         this.activeQueue?.close();
         break;

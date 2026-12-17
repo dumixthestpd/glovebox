@@ -21,7 +21,7 @@ npm run build:daemon
 
 ## Optional full access on macOS
 
-The default Mac workspace stays restricted. To authorize one request in an existing conversation, [enroll the Mac verifier](daemon/Access.md), then start the message with `@full ` and review the password prompt. The Mac runs that request with the host account's file and network permissions for up to 15 minutes. Keep the password out of the chat.
+[Enroll the Mac verifier](daemon/Access.md), then tap **Unlock** in the mobile composer. Authenticate once for the active chat. Ordinary messages share the same 15-minute window. **Extend** resets the timer to 15 minutes. Tap **Full mm:ss** to return to the restricted workspace. Stopping a turn, disconnecting or switching chats also ends the grant. The optional private passkey page uses the system browser. Keep credentials out of chat.
 
 ## Chat tabs and split view
 
@@ -54,7 +54,7 @@ Use the arrows to jump between changes. The header shows the line and change num
 
 ## Vault workspaces on the Mac
 
-Development build 0.1.0-dev.9 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.11 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
@@ -64,7 +64,9 @@ Device notes come from the open Obsidian Vault. The mobile plugin keeps its conv
 
 By default, shell commands use the Codex `glovebox` profile with workspace writes, minimal runtime reads, no network and no extra temporary roots. MCP servers use their own permissions. Never grant access to folders containing private data, synced Vaults or unrelated projects. Selecting a write grant allows changes on the Mac without the device review step.
 
-Run the following on the Mac with the daemon stopped. Set DAEMON to pocket-codexd.cjs, CONFIG to the daemon JSON path, HOST to its configured host folder, and ID to the project UUID from list.
+To approve a folder on mobile, open **Mac workspace → Choose** or **Link folder → Approve a new folder**. Enter the Glovebox password, navigate to a project subfolder and check its path and access level before confirming. Each approval is saved on the Mac immediately. **Save workspace** selects it for all chats in this Vault. Removing a link from a selection leaves its grant intact.
+
+For command-line approval or revocation, run the following on the Mac with the daemon stopped. Set DAEMON to pocket-codexd.cjs, CONFIG to the daemon JSON path, HOST to its configured host folder, and ID to the project UUID from list.
 
 ```sh
 python3 scripts/glovebox-projects.py list --config "$CONFIG"

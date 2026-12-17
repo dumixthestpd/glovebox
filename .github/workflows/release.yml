@@ -14,6 +14,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck && npm test -- --runInBand
       - run: python3 scripts/test_glovebox_projects.py
+      - run: python3 scripts/test_glovebox_passkeys.py
       - run: npm run build && npm run build:daemon
       - uses: actions/upload-artifact@v4
         with:
@@ -22,6 +23,8 @@ jobs:
             README.md
             MIGRATION.md
             scripts/glovebox-projects.py
+            scripts/glovebox_passkeys.py
+            vendor/access-licenses.txt
             main.js
             manifest.json
             styles.css

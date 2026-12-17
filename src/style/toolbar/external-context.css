@@ -248,6 +248,44 @@
   color: var(--text-error);
 }
 
+.pocket-codex-input-container button.pocket-codex-stop-turn:not([hidden]) {
+  min-width: 56px;
+  min-height: 44px;
+  color: var(--text-on-accent);
+  background: var(--background-modifier-error);
+  font-weight: var(--font-semibold);
+}
+
+.glovebox-voice-row button.pocket-codex-access-toggle[aria-pressed="true"] {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-on-accent);
+  background: var(--interactive-accent);
+}
+
+.glovebox-voice-row button.pocket-codex-access-extend:not([hidden]),
+.glovebox-voice-row button.pocket-codex-access-toggle:not([hidden]) {
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+.pocket-codex-input-container .glovebox-voice-row {
+  flex-wrap: wrap;
+}
+
+.glovebox-voice-row .pocket-codex-host-choice {
+  flex-basis: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.modal-content .pocket-codex-passkey-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: var(--font-semibold);
+}
+
 .glovebox-voice-row button svg {
   width: 17px;
   height: 17px;

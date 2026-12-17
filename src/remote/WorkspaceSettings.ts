@@ -1,6 +1,7 @@
 import { type App, Modal, Notice, Setting } from 'obsidian';
 
 import type { HostWorkspace } from '../core/runtime/ChatRuntime';
+import { authorize } from './FullAccess';
 import { getRemoteClient } from './registration';
 import type { WorkspaceSelection } from './WorkspaceSelection';
 
@@ -39,6 +40,12 @@ export function mountWorkspaceButton(app: App, container: HTMLElement, selection
 export class WorkspaceSettings extends Modal {
   private draft: HostWorkspace;
   private revision = 0;
+  private folderPermit?: string;
+
+  private forgetPermit() {
+    if (this.folderPermit) void getRemoteClient().rpc('access.cancel',{id:this.folderPermit}).catch(() => undefined);
+    this.folderPermit = undefined;
+  }
 
   constructor(app: App, original: HostWorkspace, private save: (value: HostWorkspace) => void) {
     super(app);
@@ -50,7 +57,7 @@ export class WorkspaceSettings extends Modal {
     this.home();
   }
 
-  onClose() { this.revision++; }
+  onClose() { this.revision++; this.forgetPermit(); }
 
   private page(title: string) {
     this.revision++;
@@ -67,9 +74,9 @@ export class WorkspaceSettings extends Modal {
   }
 
   private home() {
+    this.forgetPermit();
     this.page('Workspace · ' + this.app.vault.getName());
     this.contentEl.createEl('small', { text: 'All chats in this vault use these folders from their next turn.' });
-    this.contentEl.createEl('small', { text: 'For one turn of full Mac access, start your message with @full followed by a space. Authorization requires the Mac Glovebox password.' });
     const root = this.draft.workspacePath;
     new Setting(this.contentEl).setName('Mac workspace').setDesc(root ?? defaults)
       .addButton(b => b.setButtonText('Choose').onClick(() => this.browse('work')));
@@ -91,6 +98,25 @@ export class WorkspaceSettings extends Modal {
         new Notice('Workspace saved for all chats in this vault.');
       } catch (error) { new Notice(String(error)); }
     }, true);
+    new Setting(this.contentEl).setName('Passkey').setDesc('Register this device via private HTTPS with your Glovebox password.')
+      .addButton(b => b.setButtonText('Register').onClick(async () => {
+        try {
+          await authorize(this.app, getRemoteClient(), {kind:'register',vaultName:this.app.vault.getName()});
+          new Notice('Passkey registered for this device.');
+        } catch (error) { new Notice(String(error)); }
+      }));
+    new Setting(this.contentEl).setName('Private HTTPS for iPad')
+      .setDesc('Save Glovebox.mobileconfig to this vault. Open it in Files to review the certificate and DNS settings for glovebox.home.arpa.')
+      .addButton(b => b.setButtonText('Save profile').onClick(async () => {
+        try {
+          const encoded = await getRemoteClient().rpc<string>('access.profile', {});
+          const data = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+          const path = this.app.vault.getAbstractFileByPath('Glovebox.mobileconfig')
+            ? 'Glovebox-' + Date.now() + '.mobileconfig' : 'Glovebox.mobileconfig';
+          await this.app.vault.createBinary(path, data.buffer);
+          new Notice('Saved ' + path + '. Verify the Mac certificate fingerprint before trusting it.');
+        } catch (error) { new Notice(String(error)); }
+      }));
     new Setting(this.contentEl).setName('MCP servers').setDesc('Review and enable tools for this Vault’s Mac project.')
       .addButton(b => b.setButtonText('Manage').onClick(() => this.presets()));
   }
@@ -98,18 +124,40 @@ export class WorkspaceSettings extends Modal {
   private async browse(mode: 'work' | 'link', path?: string) {
     const rev = this.page(mode === 'work' ? 'Choose Mac workspace' : 'Link a Mac folder');
     this.button('Back to settings', () => this.home());
+    const vaultName = this.app.vault.getName();
+    const id = this.folderPermit;
+    if (!id && !path) this.button('Approve a new folder', async () => {
+      try {
+        const permit = await authorize(this.app, getRemoteClient(), {kind:'folders',vaultName,mode});
+        if (rev !== this.revision) {
+          void getRemoteClient().rpc('access.cancel',{id:permit.id}).catch(() => undefined);
+          return;
+        }
+        this.folderPermit = permit.id;
+        await this.browse(mode);
+      } catch (error) { new Notice(String(error)); }
+    });
     const status = this.contentEl.createEl('p', { text: 'Loading folders…' });
     try {
-      const dir = await getRemoteClient().rpc<Directory>('host.workspaces.browse', { path, vaultName: this.app.vault.getName(), mode });
+      const dir = await getRemoteClient().rpc<Directory>(id ? 'access.browse' : 'host.workspaces.browse', {path,vaultName,mode,...(id ? {id} : {})});
       if (rev !== this.revision) return;
-      status.setText(dir.path || (dir.entries.length ? 'Approved Mac folders' : 'No folders approved. Add a grant on the Mac first.'));
+      status.setText(dir.path || (dir.entries.length ? 'Approved Mac folders' : 'No approved folders yet.'));
       if (path) this.button('↑ Parent folder', () => this.browse(mode, dir.parent || undefined));
-      if (dir.selectable) this.button(mode === 'work' ? 'Use this workspace' : 'Link this folder', () => {
+      if (dir.selectable) this.button(id ? (mode === 'work' ? 'Approve read/write workspace' : 'Approve read-only folder') :
+        (mode === 'work' ? 'Use this workspace' : 'Link this folder'), async () => {
         const work = mode === 'work' ? dir.path : this.draft.workspacePath;
         const links = mode === 'link' ? [...new Set([...this.draft.contextPaths, dir.path])] : this.draft.contextPaths;
         if (links.length > 8) { new Notice('Link up to eight folders.'); return; }
         if (work && links.some(p => p === work || p.startsWith(work + '/') || work.startsWith(p + '/'))) {
           new Notice('Choose separate workspace and reference folders.'); return;
+        }
+        if (id) {
+          try {
+            const approved = await getRemoteClient().rpc<{path:string}>('access.approve', {id,vaultName,mode,path:dir.path});
+            if (approved.path !== dir.path || this.revision !== rev) return;
+            this.folderPermit = undefined;
+            new Notice('Mac folder approved. Save to use it in this vault.');
+          } catch (error) { new Notice(String(error)); return; }
         }
         this.draft = { workspacePath: work, contextPaths: links };
         this.home();

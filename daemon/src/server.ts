@@ -9,6 +9,11 @@
  */
 
 import * as path from 'path';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { ConnectionAccess } from './connectionAccess';
+import { PasskeyService } from './passkey';
+import { SessionGrant } from './sessionAccess';
 import type { Server } from 'http';
 import { type WebSocket, WebSocketServer } from 'ws';
 
@@ -60,6 +65,8 @@ const CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
 
 
 interface RuntimeHost {
+  vaultName: string;
+  grant?: SessionGrant;
   clientId: string;
   runtimeId: string;
   providerId: ProviderId;
@@ -95,6 +102,8 @@ export interface PocketCodexServerOptions {
 }
 
 export class PocketCodexServer {
+  private approvals = new WeakMap<WebSocket, ConnectionAccess>();
+  private keys?: PasskeyService;
   private wss: WebSocketServer | null = null;
   private readonly hosts = new Map<string, RuntimeHost>();
   private readonly pendingCallbacks = new Map<number, PendingCallback>();
@@ -113,8 +122,19 @@ export class PocketCodexServer {
     this.hostManagement = new HostManagement(options.vaultPath);
   }
 
-  start(): Promise<void> {
+  async start(): Promise<void> {
     const { host, port, log } = this.options;
+    const dir = path.join(homedir(), '.glovebox', 'passkey');
+    if (existsSync(path.join(dir, 'key.pem'))) {
+      try {
+        const address = existsSync(path.join(dir,'address.txt')) ? readFileSync(path.join(dir,'address.txt'),'utf8').trim() : undefined;
+        const keys = new PasskeyService({host, port:18443, rpID:'glovebox.home.arpa', dir, address,
+          verifier:accessSocket, record:'/Library/GloveboxAccess/credential.json'});
+        await keys.start();
+        this.keys = keys;
+        log('[Glovebox] Passkeys available on private HTTPS port 18443');
+      } catch { log('[Glovebox] Private HTTPS unavailable. Password authorization remains available.'); }
+    }
     const wss = new WebSocketServer({ host, port });
     this.wss = wss;
 
@@ -131,8 +151,10 @@ export class PocketCodexServer {
   }
 
   async stop(): Promise<void> {
+    this.keys?.close();
     if (this.gcTimer) clearInterval(this.gcTimer);
     for (const host of this.hosts.values()) {
+      host.grant?.close();
       host.proof?.close();
       try {
         host.runtime.cleanup();
@@ -217,6 +239,8 @@ export class PocketCodexServer {
     });
 
     socket.on('close', () => {
+      this.approvals.get(socket)?.close();
+      this.approvals.delete(socket);
       socketMeta.delete(socket);
       for (const [id, pending] of this.pendingCallbacks) {
         if (pending.socket !== socket) continue;
@@ -228,7 +252,7 @@ export class PocketCodexServer {
         if (host.ownerSocket === socket) {
           host.proof?.close();
           host.proof = undefined;
-          if (host.elevated || host.unlocking) this.stopFullAccess(host);
+          if (host.grant || host.elevated || host.unlocking) this.stopFullAccess(host);
           host.ownerSocket = null;
           host.lastSeen = Date.now();
         }
@@ -264,7 +288,7 @@ export class PocketCodexServer {
         const host = this.hosts.get(msg.runtimeId);
         try {
           if (host?.ownerSocket === socket) {
-            if (host.elevated || host.unlocking) this.stopFullAccess(host);
+            if (host.grant || host.elevated || host.unlocking) this.stopFullAccess(host);
             else {
               host.proof?.close();
               host.proof = undefined;
@@ -282,8 +306,29 @@ export class PocketCodexServer {
   }
 
   private async dispatchRpc(socket: WebSocket, method: string, params: unknown): Promise<unknown> {
+    if (method.startsWith('access.')) {
+      const clientId = socketMeta.get(socket)!.clientId!;
+      let gate = this.approvals.get(socket);
+      if (!gate) {
+        gate = new ConnectionAccess(clientId, this.options.vaultPath, this.keys, action => {
+          const host = this.requireHost(action.runtimeId);
+          if (host.ownerSocket !== socket || host.clientId !== clientId || socket.readyState !== socket.OPEN ||
+              host.vaultName !== action.vaultName || host.queryRunning || host.elevated || host.grant ||
+              host.unlocking || host.proof || host.runtime.getSessionId() !== action.sessionId) {
+            throw new Error('Conversation changed. Unlock the active chat again.');
+          }
+          host.grant = new SessionGrant(action.sessionId, accessSocket, () => this.stopFullAccess(host));
+          return { id: host.grant.id, remaining: 900_000 };
+        });
+        this.approvals.set(socket, gate);
+      }
+      return gate.dispatch(method, params);
+    }
     if (method.startsWith('runtime.') && method !== 'runtime.create') {
       const host = this.hosts.get((params as { runtimeId: string }).runtimeId);
+      if (host?.grant && !['runtime.query','runtime.dispose','runtime.call','runtime.extend','runtime.lock'].includes(method)) {
+        throw new Error('Lock this chat before changing the connection.');
+      }
       if ((host?.elevated || host?.unlocking) && method !== 'runtime.dispose') {
         throw new Error('Finish or stop the authorized turn first.');
       }
@@ -295,6 +340,15 @@ export class PocketCodexServer {
     switch (method) {
       case 'runtime.create':
         return this.rpcRuntimeCreate(socket, params as RuntimeCreateParams);
+      case 'runtime.extend':
+      case 'runtime.lock': {
+        const { runtimeId, id } = params as {runtimeId: string; id: string};
+        const host = this.requireHost(runtimeId);
+        if (!host.grant || host.grant.id !== id) throw new Error('Authorization already ended.');
+        if (method === 'runtime.extend') return host.grant.extend(id);
+        this.stopFullAccess(host);
+        return { ok:true };
+      }
       case 'runtime.access.start': {
         const { runtimeId, sessionId, startLoginRequest } = params as {
           runtimeId: string; sessionId: string; startLoginRequest: string;
@@ -321,6 +375,7 @@ export class PocketCodexServer {
         const host = this.hosts.get(runtimeId);
         if (host) {
           this.hosts.delete(runtimeId);
+          host.grant?.close();
           host.proof?.close();
           try {
             host.runtime.cleanup();
@@ -419,6 +474,7 @@ export class PocketCodexServer {
     const host: RuntimeHost = {
       clientId,
       runtimeId: generateId('rt'),
+      vaultName: params.vaultName,
       providerId,
       runtime,
       seq: 0,
@@ -479,6 +535,13 @@ export class PocketCodexServer {
         }
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
         takeFullAccess: threadId => {
+          if (host.grant) {
+            if (!host.queryRunning || !host.ownerSocket || this.hosts.get(host.runtimeId) !== host) {
+              throw new Error('Authorization ended.');
+            }
+            host.grant.bindThread(threadId);
+            return true;
+          }
           const grant = host.elevated;
           if (!grant) return false;
           if (grant.used || grant.sessionId !== threadId || Date.now() >= grant.expires ||
@@ -526,6 +589,10 @@ export class PocketCodexServer {
   private async rpcRuntimeCall(params: RuntimeCallParams): Promise<unknown> {
     const host = this.requireHost(params.runtimeId);
     const method = params.method;
+    if (host.grant) {
+      if (method === 'syncConversationState' && (params.args?.[0] as WireConversationState | null)?.sessionId === host.runtime.getSessionId()) return null;
+      if (!['ensureReady','isReady','setResumeCheckpoint'].includes(method)) throw new Error('Lock this chat before changing the runtime.');
+    }
     if (!PROXIED_RUNTIME_METHODS.has(method) && method !== 'syncConversationState') {
       throw new Error(`Runtime method not allowed: ${method}`);
     }
@@ -552,10 +619,12 @@ export class PocketCodexServer {
 
   private stopFullAccess(host: RuntimeHost): void {
     if (!this.hosts.delete(host.runtimeId)) return;
+    host.grant?.close();
     host.proof?.close();
     if (host.queryRunning || host.unlocking) {
       this.emit(host, { k: 'err', error: 'Full access stopped or expired.' });
     }
+    if (host.grant) this.sendEvent(host, 'disposed', null);
     void host.runtime.cleanup();
   }
 
@@ -567,7 +636,11 @@ export class PocketCodexServer {
 
     const { access, ...signed } = params;
     const wantsFull = params.request.text.startsWith('@full ');
-    if (access || wantsFull) {
+    if (host.grant || params.sessionGrant !== undefined) {
+      if (!host.grant || access || !host.ownerSocket) throw new Error('Full access ended. Unlock this chat again.');
+      host.grant.assertTurn(params.sessionGrant, params.conversation?.sessionId ?? null);
+      host.grant.assertTurn(params.sessionGrant, host.runtime.getSessionId());
+    } else if (access || wantsFull) {
       const sessionId = params.conversation?.sessionId;
       const owner = host.ownerSocket;
       const proof = host.proof;
@@ -592,7 +665,7 @@ export class PocketCodexServer {
       host.proof = undefined;
     }
     const request = turnRequestFromWire(params.request);
-    if (!host.elevated && params.conversation !== undefined && !continuesDeviceTurn(host.lastDeviceTurn, params.history, params.conversation)) {
+    if (!host.grant && !host.elevated && params.conversation !== undefined && !continuesDeviceTurn(host.lastDeviceTurn, params.history, params.conversation)) {
       host.lastConversation = params.conversation ?? null;
       host.runtime.syncConversationState(params.conversation ?? null, params.externalContextPaths);
     }
@@ -604,7 +677,7 @@ export class PocketCodexServer {
     void (async () => {
       try {
         await releaseIdleWriter(this.hosts, host);
-        if (host.elevated && !this.hosts.has(host.runtimeId)) return;
+        if (this.hosts.get(host.runtimeId) !== host) return;
         const prepared = host.runtime.prepareTurn(request);
         this.emit(host, { k: 'prepared', prepared: preparedTurnToWire(prepared) });
 

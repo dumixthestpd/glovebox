@@ -122,3 +122,26 @@ it('waits for a reconnect before sending the first turn after a Mac restart', as
   expect(client.rpc).toHaveBeenLastCalledWith('runtime.call', expect.objectContaining({ runtimeId: '2' }));
   runtime.cleanup();
 });
+
+it('shows a permission expiry instead of a lost connection when the mobile deadline fires mid-turn', async () => {
+  let started!: () => void;
+  const sent = new Promise<void>(resolve => { started = resolve; });
+  const client = {
+    setQueryEventHandler: jest.fn(), setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(), notify:jest.fn(),
+    rpc: async (method:string) => {
+      if (method === 'runtime.create') return {runtimeId:'lease', mobileVault:true, state:{}};
+      if (method === 'runtime.query') started();
+      return {};
+    },
+  };
+  const runtime = new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never,
+    mobileVault:{vaultName:'Lab',call:jest.fn(),cancel:jest.fn()}});
+  Object.assign(runtime, {grant:{id:'grant',expires:Date.now()+10000}});
+  const stream = runtime.query(runtime.prepareTurn({text:'run'} as never));
+  const pending = stream.next();
+  await sent;
+  runtime.lockAccess();
+  expect((await pending).value).toMatchObject({type:'error',content:expect.stringMatching(/full access/i)});
+  expect(client.notify).toHaveBeenCalledWith({t:'q.cancel',runtimeId:'lease'});
+  await stream.return(undefined);
+});

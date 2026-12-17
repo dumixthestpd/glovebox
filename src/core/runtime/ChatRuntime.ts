@@ -38,6 +38,10 @@ export interface DeviceBridge {
 
 export interface ChatRuntime {
   bindWorkspace?(source: () => HostWorkspace): void;
+  onAccessChange?(listener: (expires: number) => void): () => void;
+  unlockAccess?(): Promise<void>;
+  extendAccess?(): Promise<void>;
+  lockAccess?(): void;
   readonly providerId: ProviderId;
 
   getCapabilities(): Readonly<ProviderCapabilities>;

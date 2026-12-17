@@ -30,6 +30,8 @@ import {
   wireTabInputEvents,
 } from '@/features/chat/tabs/Tab';
 import { TEXTAREA_BASE_MIN_HEIGHT } from '@/features/chat/ui/textareaResize';
+import * as dictation from '@/remote/Dictation';
+import * as workspaceSettings from '@/remote/WorkspaceSettings';
 import * as envUtils from '@/utils/env';
 
 // Mock ResizeObserver (not available in jsdom)
@@ -2585,6 +2587,40 @@ describe('Tab - Event Handler Behavior', () => {
 describe('Tab - ChatState Callback Integration', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('offers a touch Stop button only while its own mobile tab is streaming', () => {
+    const desktop = Platform.isDesktopApp;
+    const workspace = jest.spyOn(workspaceSettings, 'mountWorkspaceButton').mockReturnValue(jest.fn());
+    const voice = jest.spyOn(dictation, 'mountDictation').mockImplementation(container => {
+      container.createDiv({ cls: 'glovebox-voice-row' });
+      return { cancel: jest.fn(), dispose: jest.fn() };
+    });
+    try {
+      Platform.isDesktopApp = false;
+      const onStreamingChanged = jest.fn();
+      const options = createMockOptions({ onStreamingChanged });
+      Object.assign(options.plugin.app, { loadLocalStorage: () => null });
+      const tab = createTab(options);
+      const cancelStreaming = jest.fn();
+      tab.controllers.inputController = { cancelStreaming } as unknown as typeof tab.controllers.inputController;
+      const stop = tab.dom.inputContainerEl.querySelector<HTMLButtonElement>('.pocket-codex-stop-turn');
+      const access = tab.dom.inputContainerEl.querySelector<HTMLButtonElement>('.pocket-codex-access-toggle');
+      expect(access?.textContent).toBe('Unlock');
+      expect(stop).toBeTruthy();
+      expect(stop!.hidden).toBe(true);
+      tab.state.isStreaming = true;
+      expect(stop!.hidden).toBe(false);
+      stop!.click();
+      expect(cancelStreaming).toHaveBeenCalledTimes(1);
+      tab.state.isStreaming = false;
+      expect(stop!.hidden).toBe(true);
+      expect(onStreamingChanged.mock.calls).toEqual([[true], [false]]);
+    } finally {
+      workspace.mockRestore();
+      voice.mockRestore();
+      Platform.isDesktopApp = desktop;
+    }
   });
 
   it('should invoke onStreamingChanged callback when streaming state changes', () => {

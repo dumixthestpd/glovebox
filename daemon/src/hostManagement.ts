@@ -102,13 +102,14 @@ export function browseHostFolders(input: unknown, vaultPath: string, home = home
   const root = roots.find(candidate => isInside(candidate, input));
   if (!root || directory !== input || hasSymlinkBetween(root, input)) throw new Error('Folder browsing is limited to real folders in Documents, Desktop, Downloads, Developer and Projects.');
   const vault = realpathSync(vaultPath);
-  if (isInside(vault, directory)) throw new Error('The Obsidian Vault is not available as a host workspace.');
+  const notes = join(home, 'Documents', 'Obsidian');
+  if (isInside(notes, directory) || isInside(vault, directory)) throw new Error('The Obsidian Vault is not available as a host workspace.');
   const entries = readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
     if (entry.name.startsWith('.') || !entry.isDirectory() || entry.isSymbolicLink()) return [];
     const path = join(directory, entry.name);
     try {
       const resolved = realpathSync(path);
-      if (resolved !== path || !roots.some(root => isInside(root, resolved)) || isInside(vault, resolved)) return [];
+      if (resolved !== path || !roots.some(root => isInside(root, resolved)) || isInside(vault, resolved) || isInside(notes, resolved)) return [];
       return [{ name: entry.name, path: resolved }];
     } catch { return []; }
   }).sort((a, b) => a.name.localeCompare(b.name));

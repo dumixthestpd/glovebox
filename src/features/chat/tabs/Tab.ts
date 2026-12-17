@@ -528,8 +528,12 @@ export function createTab(options: TabCreateOptions): TabData {
   const contentEl = containerEl.createDiv({ cls: 'pocket-codex-tab-content pocket-codex-hidden' });
 
   let cancelDictation: (() => void) | undefined;
+  let stopTurn: HTMLButtonElement | undefined;
   const state = new ChatState({
-    onStreamingStateChanged: onStreamingChanged,
+    onStreamingStateChanged: streaming => {
+      if (stopTurn) stopTurn.hidden = !streaming;
+      onStreamingChanged?.(streaming);
+    },
     onAttentionChanged: onAttentionChanged,
     onConversationChanged: value => { cancelDictation?.(); onConversationIdChanged?.(value); },
   });
@@ -647,6 +651,69 @@ export function createTab(options: TabCreateOptions): TabData {
     const voice = mountDictation(dom.inputContainerEl, dom.inputEl);
     cancelDictation = voice.cancel;
     dom.eventCleanups.push(voice.dispose);
+
+    const row = dom.inputContainerEl.querySelector<HTMLElement>('.glovebox-voice-row') ?? dom.navRowEl;
+    const access = row.createEl('button', {cls:'pocket-codex-access-toggle', text:'Unlock', attr:{type:'button'}});
+    const extend = row.createEl('button', {cls:'pocket-codex-access-extend', text:'Extend',
+      attr:{type:'button', 'aria-label':'Extend full access to 15 minutes'}});
+    extend.hidden = true;
+    let expires = 0;
+    let timer: number | undefined;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
+      if (expires && !left) { tab.service?.lockAccess?.(); return; }
+      access.textContent = left ? 'Full ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0') : 'Unlock';
+      access.setAttribute('aria-label', left ? 'Return to workspace permissions' : 'Unlock full Mac access for this chat');
+      access.setAttribute('aria-pressed', String(!!left));
+      extend.hidden = !left;
+    };
+    dom.renderAccess = value => {
+      expires = value;
+      window.clearInterval(timer);
+      if (value) timer = window.setInterval(tick, 1000);
+      tick();
+    };
+    tick();
+    access.onclick = async () => {
+      if (expires) {
+        if (state.isStreaming) tab.controllers.inputController?.cancelStreaming();
+        else tab.service?.lockAccess?.();
+        return;
+      }
+      if (state.isStreaming || state.isCreatingConversation) { new Notice('Finish the current turn first.'); return; }
+      access.disabled = true;
+      try {
+        await initializeTabService(tab, plugin);
+        if (!tab.service?.unlockAccess) throw new Error('Connect to an updated Glovebox host.');
+        await tab.service.unlockAccess();
+      } catch (error) { new Notice(String(error)); }
+      finally { access.disabled = false; }
+    };
+    extend.onclick = async () => {
+      extend.disabled = true;
+      try { await tab.service?.extendAccess?.(); }
+      catch (error) { new Notice(String(error)); }
+      finally { extend.disabled = false; }
+    };
+    let previous = selection.value;
+    dom.eventCleanups.push(selection.subscribe(() => {
+      if (previous !== selection.value) tab.service?.lockAccess?.();
+      previous = selection.value;
+    }));
+    dom.eventCleanups.push(() => {
+      window.clearInterval(timer);
+      access.onclick = extend.onclick = null;
+    });
+
+    stopTurn = row.createEl('button', {
+      cls: 'pocket-codex-stop-turn',
+      text: 'Stop',
+      attr: { type: 'button', 'aria-label': 'Stop the current turn and revoke its full access' },
+    });
+    stopTurn.hidden = true;
+    const stop = () => tab.controllers.inputController?.cancelStreaming();
+    stopTurn.addEventListener('click', stop);
+    dom.eventCleanups.push(() => stopTurn?.removeEventListener('click', stop));
   }
   return tab;
 }
@@ -763,7 +830,11 @@ export async function initializeTabService(
       providerId,
     });
     service = runtime;
-    if (Platform?.isDesktopApp === false) runtime.bindWorkspace?.(() => WorkspaceSelection.forVault(plugin.app).value);
+    if (Platform?.isDesktopApp === false) {
+      runtime.bindWorkspace?.(() => WorkspaceSelection.forVault(plugin.app).value);
+      const unsubscribe = runtime.onAccessChange?.(expiry => tab.dom.renderAccess?.(expiry));
+      if (unsubscribe) tab.dom.eventCleanups.push(unsubscribe);
+    }
     unsubscribeReadyState = runtime.onReadyStateChange(() => {});
     tab.dom.eventCleanups.push(() => unsubscribeReadyState?.());
 
@@ -1799,6 +1870,7 @@ export function activateTab(tab: TabData): void {
  * Deactivates a tab (hides it and stops services).
  */
 export function deactivateTab(tab: TabData): void {
+  tab.service?.lockAccess?.();
   tab.dom.contentEl.addClass('pocket-codex-hidden');
   tab.controllers.selectionController?.stop();
   tab.controllers.browserSelectionController?.stop();

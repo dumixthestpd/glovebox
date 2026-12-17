@@ -194,6 +194,7 @@ export interface RuntimeCallParams {
 }
 
 export interface RuntimeQueryParams {
+  sessionGrant?: string;
   access?: { finishLoginRequest: string; mac: string };
   runtimeId: string;
   request: WireTurnRequest;

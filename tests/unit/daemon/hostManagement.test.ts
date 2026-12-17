@@ -87,3 +87,11 @@ describe('host workspace selection', () => {
     ]));
   });
 });
+
+it('keeps the Obsidian tree out of password-approved folder browsing', () => {
+  const f = fixture();
+  const notes = join(f.documents, 'Obsidian');
+  mkdirSync(notes);
+  expect(browseHostFolders(f.documents, f.vault, f.home).entries.map(e => e.name)).not.toContain('Obsidian');
+  expect(() => browseHostFolders(notes, f.vault, f.home)).toThrow();
+});
