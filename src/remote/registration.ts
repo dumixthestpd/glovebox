@@ -68,6 +68,7 @@ function createRemoteRuntime(plugin: PocketCodexPlugin, providerId: ProviderId, 
     if (state === 'disconnected') mobileVault.cancel();
   });
   const runtime = new RemoteChatRuntime({
+    app: plugin.app,
     mobileVault,
     client: sharedClient,
     providerId,

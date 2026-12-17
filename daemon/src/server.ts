@@ -16,6 +16,7 @@ import { version as DAEMON_VERSION } from '../../manifest.json';
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { transcribe } from './dictation';
+import { accessSocket, startProof } from './access';
 import { prepareDelivery, stageDeviceFile } from './delivery';
 import { approvedFolders, checkGrants, deviceProjects, mobileScope, sessionRoot } from './mobileWorkspace';
 import { HostManagement } from './hostManagement';
@@ -72,6 +73,9 @@ interface RuntimeHost {
   lastConversation: WireConversationState | null;
   lastDeviceTurn?: string;
   deviceEditing?: boolean;
+  proof?: Awaited<ReturnType<typeof startProof>>;
+  unlocking?: boolean;
+  elevated?: { sessionId: string; used: boolean; expires: number };
 }
 
 interface PendingCallback {
@@ -129,6 +133,7 @@ export class PocketCodexServer {
   async stop(): Promise<void> {
     if (this.gcTimer) clearInterval(this.gcTimer);
     for (const host of this.hosts.values()) {
+      host.proof?.close();
       try {
         host.runtime.cleanup();
       } catch {
@@ -221,6 +226,9 @@ export class PocketCodexServer {
       }
       for (const host of this.hosts.values()) {
         if (host.ownerSocket === socket) {
+          host.proof?.close();
+          host.proof = undefined;
+          if (host.elevated || host.unlocking) this.stopFullAccess(host);
           host.ownerSocket = null;
           host.lastSeen = Date.now();
         }
@@ -255,7 +263,14 @@ export class PocketCodexServer {
       case 'q.cancel': {
         const host = this.hosts.get(msg.runtimeId);
         try {
-          if (host?.ownerSocket === socket) host.runtime.cancel();
+          if (host?.ownerSocket === socket) {
+            if (host.elevated || host.unlocking) this.stopFullAccess(host);
+            else {
+              host.proof?.close();
+              host.proof = undefined;
+              host.runtime.cancel();
+            }
+          }
         } catch {
           // cancel is best-effort
         }
@@ -269,6 +284,9 @@ export class PocketCodexServer {
   private async dispatchRpc(socket: WebSocket, method: string, params: unknown): Promise<unknown> {
     if (method.startsWith('runtime.') && method !== 'runtime.create') {
       const host = this.hosts.get((params as { runtimeId: string }).runtimeId);
+      if ((host?.elevated || host?.unlocking) && method !== 'runtime.dispose') {
+        throw new Error('Finish or stop the authorized turn first.');
+      }
       if (host && (host.clientId !== socketMeta.get(socket)?.clientId ||
           (method !== 'runtime.attach' && host.ownerSocket !== socket))) {
         throw new Error('Runtime belongs to another device');
@@ -277,6 +295,25 @@ export class PocketCodexServer {
     switch (method) {
       case 'runtime.create':
         return this.rpcRuntimeCreate(socket, params as RuntimeCreateParams);
+      case 'runtime.access.start': {
+        const { runtimeId, sessionId, startLoginRequest } = params as {
+          runtimeId: string; sessionId: string; startLoginRequest: string;
+        };
+        const host = this.requireHost(runtimeId);
+        if (host.queryRunning || !sessionId || host.runtime.getSessionId() !== sessionId) {
+          throw new Error('Open an existing idle conversation before authorizing.');
+        }
+        host.proof?.close();
+        host.proof = undefined;
+        const proof = await startProof(accessSocket, startLoginRequest);
+        if (this.hosts.get(runtimeId) !== host || host.ownerSocket !== socket || host.queryRunning
+          || host.proof || host.runtime.getSessionId() !== sessionId) {
+          proof.close();
+          throw new Error('Conversation changed. Start authorization again.');
+        }
+        host.proof = proof;
+        return { loginResponse: proof.loginResponse };
+      }
       case 'runtime.attach':
         return this.rpcRuntimeAttach(socket, params as RuntimeAttachParams);
       case 'runtime.dispose': {
@@ -284,6 +321,7 @@ export class PocketCodexServer {
         const host = this.hosts.get(runtimeId);
         if (host) {
           this.hosts.delete(runtimeId);
+          host.proof?.close();
           try {
             host.runtime.cleanup();
           } catch {
@@ -439,7 +477,18 @@ export class PocketCodexServer {
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : 'File unavailable' };
         }
-      }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess });
+      }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
+        takeFullAccess: threadId => {
+          const grant = host.elevated;
+          if (!grant) return false;
+          if (grant.used || grant.sessionId !== threadId || Date.now() >= grant.expires ||
+            !host.ownerSocket || this.hosts.get(host.runtimeId) !== host) {
+            throw new Error('Expired or mismatched full access authorization.');
+          }
+          grant.used = true;
+          return true;
+        },
+      });
     }
     this.hosts.set(host.runtimeId, host);
     this.wireRuntimeCallbacks(host);
@@ -458,6 +507,8 @@ export class PocketCodexServer {
     const host = this.hosts.get(params.runtimeId);
     if (!host) return { found: false };
 
+    host.proof?.close();
+    host.proof = undefined;
     host.ownerSocket = socket;
     host.lastSeen = Date.now();
     for (const entry of host.buffer) {
@@ -499,14 +550,49 @@ export class PocketCodexServer {
     return result instanceof Promise ? await result : result;
   }
 
-  private rpcRuntimeQuery(params: RuntimeQueryParams): unknown {
+  private stopFullAccess(host: RuntimeHost): void {
+    if (!this.hosts.delete(host.runtimeId)) return;
+    host.proof?.close();
+    if (host.queryRunning || host.unlocking) {
+      this.emit(host, { k: 'err', error: 'Full access stopped or expired.' });
+    }
+    void host.runtime.cleanup();
+  }
+
+  private async rpcRuntimeQuery(params: RuntimeQueryParams): Promise<unknown> {
     const host = this.requireHost(params.runtimeId);
     if (host.queryRunning) {
       throw new Error('A query is already running on this runtime');
     }
 
+    const { access, ...signed } = params;
+    const wantsFull = params.request.text.startsWith('@full ');
+    if (access || wantsFull) {
+      const sessionId = params.conversation?.sessionId;
+      const owner = host.ownerSocket;
+      const proof = host.proof;
+      if (!access || !wantsFull || !proof || !sessionId || host.runtime.getSessionId() !== sessionId ||
+          !params.request.text.slice(6).trim() || !owner) {
+        throw new Error('Authorize this request from the current Glovebox session.');
+      }
+      host.unlocking = true;
+      try {
+        await proof.finish(signed, access, () => this.stopFullAccess(host));
+        if (host.ownerSocket !== owner || this.hosts.get(host.runtimeId) !== host ||
+            host.runtime.getSessionId() !== sessionId) throw new Error('Session changed.');
+        host.elevated = { sessionId, used: false, expires: Date.now() + 900_000 };
+      } catch {
+        this.stopFullAccess(host);
+        throw new Error('Authorization failed.');
+      } finally {
+        host.unlocking = false;
+      }
+    } else {
+      host.proof?.close();
+      host.proof = undefined;
+    }
     const request = turnRequestFromWire(params.request);
-    if (params.conversation !== undefined && !continuesDeviceTurn(host.lastDeviceTurn, params.history, params.conversation)) {
+    if (!host.elevated && params.conversation !== undefined && !continuesDeviceTurn(host.lastDeviceTurn, params.history, params.conversation)) {
       host.lastConversation = params.conversation ?? null;
       host.runtime.syncConversationState(params.conversation ?? null, params.externalContextPaths);
     }
@@ -518,6 +604,7 @@ export class PocketCodexServer {
     void (async () => {
       try {
         await releaseIdleWriter(this.hosts, host);
+        if (host.elevated && !this.hosts.has(host.runtimeId)) return;
         const prepared = host.runtime.prepareTurn(request);
         this.emit(host, { k: 'prepared', prepared: preparedTurnToWire(prepared) });
 
@@ -534,6 +621,7 @@ export class PocketCodexServer {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });
       } finally {
         host.queryRunning = false;
+        if (host.elevated) this.stopFullAccess(host);
         const staged = [...host.stagedFiles];
         host.stagedFiles.clear();
         await Promise.allSettled(staged.map(remove => remove()));

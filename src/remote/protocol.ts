@@ -194,6 +194,7 @@ export interface RuntimeCallParams {
 }
 
 export interface RuntimeQueryParams {
+  access?: { finishLoginRequest: string; mac: string };
   runtimeId: string;
   request: WireTurnRequest;
   /** Optional client-prepared turn (server re-prepares authoritatively when absent). */

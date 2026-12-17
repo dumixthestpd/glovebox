@@ -597,16 +597,18 @@ export class CodexChatRuntime implements ChatRuntime {
         // that arrive before currentTurnId is set already see the correct state.
         this.notificationRouter?.beginTurn({ isPlanTurn: isPlanMode });
 
+        const full = this.deviceBridge?.takeFullAccess?.(threadId);
         const turnResult = await this.transport!.request<TurnStartResult>('turn/start', {
           threadId,
           input: turnInputBundle.input,
           ...(this.deviceBridge ? { cwd: this.deviceBridge.workspace } : {}),
-          approvalPolicy: permissionMode.approvalPolicy,
+          approvalPolicy: full ? 'never' : permissionMode.approvalPolicy,
           ...(resolvedModel ? { model: resolvedModel } : {}),
           serviceTier,
           effort,
           summary,
-          ...(this.deviceBridge ? { permissions: 'glovebox' } : { sandboxPolicy }),
+          ...(full ? { sandboxPolicy: { type: 'dangerFullAccess' } }
+            : this.deviceBridge ? { permissions: 'glovebox' } : { sandboxPolicy }),
           collaborationMode,
         });
         this.currentTurnId = turnResult.turn.id;

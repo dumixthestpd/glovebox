@@ -19,6 +19,10 @@ npm run build:daemon
 3. Use a trusted private connection and an authenticated host. Configure the daemon URL under Glovebox settings. Keep network access private. See [daemon setup](daemon/README.md).
 4. Enable Codex and start a fresh mobile conversation. Earlier conversations can lack the new tools. The current device must stay connected for edits and transfers.
 
+## Optional full access on macOS
+
+The default Mac workspace stays restricted. To authorize one request in an existing conversation, [enroll the Mac verifier](daemon/Access.md), then start the message with `@full ` and review the password prompt. The Mac runs that request with the host account's file and network permissions for up to 15 minutes. Keep the password out of the chat.
+
 ## Chat tabs and split view
 
 On mobile, the default is a main editor tab. In **Settings → Glovebox → General → Open Glovebox in**, choose **Main editor tab**, **Beside editor (split)**, or either sidebar. A split keeps both the document and the chat interactive. Layout preferences are saved locally for this Vault. A previously configured left sidebar or split is preserved until you choose another placement.

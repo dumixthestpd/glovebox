@@ -7,8 +7,10 @@
  * stream events, so brief disconnects (screen lock, network blips) replay
  * losslessly via `runtime.attach`.
  *
- * Platform-pure: no Node, no Obsidian imports.
+ * Remote transport and per-turn mobile authorization.
  */
+
+import type { App } from 'obsidian';
 
 import type { ProviderCapabilities, ProviderId } from '../core/providers/types';
 import type { ChatRuntime, HostWorkspace } from '../core/runtime/ChatRuntime';
@@ -36,6 +38,7 @@ import type {
   StreamChunk,
   ToolCallInfo,
 } from '../core/types';
+import { authorizeFullAccess, fullAccessPrompt } from './FullAccess';
 import {
   type ApprovalCallbackPayload,
   type CallbackKind,
@@ -99,6 +102,8 @@ const COMPACT_COMMAND_PATTERN = /^\/compact(\s|$)/i;
 export class RemoteChatRuntime implements ChatRuntime {
   readonly providerId: ProviderId;
 
+  private readonly app?: App;
+  private canceledGeneration = 0;
   private readonly mobileVault?: { readonly vaultName?: string; call: (payload: unknown) => Promise<unknown>; cancel: () => void };
   private readonly client: RemoteClient;
   private readonly capabilities: ProviderCapabilities;
@@ -139,12 +144,14 @@ export class RemoteChatRuntime implements ChatRuntime {
   private readonly onDisposed: ((self: RemoteChatRuntime) => void) | null;
 
   constructor(options: {
+    app?: App;
     mobileVault?: RemoteChatRuntime['mobileVault'];
     client: RemoteClient;
     providerId: ProviderId;
     capabilities: ProviderCapabilities;
     onDisposed?: (self: RemoteChatRuntime) => void;
   }) {
+    this.app = options.app;
     this.mobileVault = options.mobileVault;
     this.client = options.client;
     this.providerId = options.providerId;
@@ -233,7 +240,16 @@ export class RemoteChatRuntime implements ChatRuntime {
       externalContextPaths: this.externalContextPaths,
     };
 
+    let elevated = false;
+    const generation = this.canceledGeneration;
     try {
+      if (this.mobileVault && fullAccessPrompt(turn.request.text)) {
+        if (!this.app) throw new Error('Authorization unavailable.');
+        params.access = await authorizeFullAccess(this.app, params, request => this.client.rpc('runtime.access.start', request));
+        elevated = true;
+        if (generation !== this.canceledGeneration || this.disposed || this.runtimeId !== runtimeId ||
+            params.conversation !== this.conversationState) throw new Error('Authorization canceled.');
+      }
       await this.client.rpc('runtime.query', params);
 
       for (;;) {
@@ -279,6 +295,7 @@ export class RemoteChatRuntime implements ChatRuntime {
         this.activeQueue = null;
       }
       queue.close();
+      if (elevated && this.runtimeId === runtimeId) this.releaseRuntime();
     }
   }
 
@@ -290,6 +307,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   cancel(): void {
+    this.canceledGeneration++;
     this.mobileVault?.cancel();
     if (this.runtimeId) {
       this.client.notify({ t: 'q.cancel', runtimeId: this.runtimeId });

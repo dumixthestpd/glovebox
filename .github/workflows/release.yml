@@ -26,7 +26,9 @@ jobs:
             manifest.json
             styles.css
             daemon/dist/pocket-codexd.cjs
+            daemon/Access.md
             LICENSE
             vendor/jsdiff-LICENSE.txt
+            vendor/opaque-LICENSE.txt
             daemon/vendor/remodex/LICENSE
             daemon/vendor/remodex/README.md

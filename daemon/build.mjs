@@ -5,6 +5,7 @@
  */
 
 import esbuild from 'esbuild';
+import { createHash } from 'node:crypto';
 import { promises as fsPromises } from 'fs';
 import { builtinModules } from 'module';
 import * as path from 'path';
@@ -91,3 +92,21 @@ await esbuild.build({
 });
 
 console.log('pocket-codexd built: daemon/dist/pocket-codexd.cjs');
+
+for (const [name, output] of [['verifyService', 'verify.cjs'], ['accessCommand', 'glovebox-access']]) {
+  const cli = name === 'accessCommand';
+  const hash = async file => createHash('sha256').update(await fsPromises.readFile(file)).digest('hex');
+  await esbuild.build({
+    entryPoints: [path.join(daemonDir, 'src', name + '.ts')],
+    outfile: path.join(daemonDir, 'dist', output),
+    bundle: true, platform: 'node', target: 'node24', format: 'cjs',
+    ...(cli ? {
+      banner: { js: '#!/opt/homebrew/bin/node' },
+      define: {
+        __VERIFY_HASH__: JSON.stringify(await hash(path.join(daemonDir, 'dist/verify.cjs'))),
+        __SERVICE_PLIST__: JSON.stringify(await fsPromises.readFile(path.join(daemonDir, 'verify.plist'), 'utf8')),
+        __NODE_HASH__: JSON.stringify(await hash(process.env.GLOVEBOX_VERIFIER_NODE || process.execPath)),
+      },
+    } : {}),
+  });
+}

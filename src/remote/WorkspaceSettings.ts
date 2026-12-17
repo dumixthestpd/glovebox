@@ -69,6 +69,7 @@ export class WorkspaceSettings extends Modal {
   private home() {
     this.page('Workspace · ' + this.app.vault.getName());
     this.contentEl.createEl('small', { text: 'All chats in this vault use these folders from their next turn.' });
+    this.contentEl.createEl('small', { text: 'For one turn of full Mac access, start your message with @full followed by a space. Authorization requires the Mac Glovebox password.' });
     const root = this.draft.workspacePath;
     new Setting(this.contentEl).setName('Mac workspace').setDesc(root ?? defaults)
       .addButton(b => b.setButtonText('Choose').onClick(() => this.browse('work')));
