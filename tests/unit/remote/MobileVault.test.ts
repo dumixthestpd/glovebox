@@ -422,3 +422,54 @@ it('reads a long open note from its current editor for staging', async () => {
   const read = await device.call({action:'read',path:'a.md'}) as {base64:string};
   expect(read.base64).toBe(Buffer.from('A'.repeat(65000)).toString('base64'));
 });
+
+describe('device-only Vault access', () => {
+  it.each(['replace','edit_file','deliver','mkdir','move','trash'])('blocks %s before review or queue in Read',async action=>{
+    const device = new MobileVault({vault:{},workspace:{}} as App);
+    const result = await device.call({action,canDefer:true,access:'full'},()=> 'read');
+    expect(result).toMatchObject({ok:false,status:'read_only'});
+  });
+
+  it('applies only a verified revision in Full and stops on a stale revision', async()=>{
+    const file={path:'Study.md'};
+    let text='old value';
+    const process=jest.fn(async (_:unknown,fn:(t:string)=>string)=>{text=fn(text);});
+    const device=new MobileVault({
+      workspace:{getActiveFile:()=>file,getLeavesOfType:()=>[]},
+      vault:{getFileByPath:()=>file,read:async()=>text,process},
+    } as unknown as App);
+    const read=await device.call({action:'read'}) as {revision:string};
+    const request={action:'replace',path:file.path,revision:read.revision,before:'old',after:'new'};
+    await expect(device.call(request,()=> 'full')).resolves.toMatchObject({ok:true,status:'applied'});
+    expect(text).toBe('new value');
+    await expect(device.call(request,()=> 'full')).resolves.toMatchObject({ok:false});
+    expect(process).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('keeps a saved proposal manual in Full and rechecks Read at approval time', async()=>{
+  const { Modal } = await import('obsidian');
+  const createBinary = jest.fn();
+  const device = new MobileVault({
+    workspace:{getActiveFile:()=>null},
+    vault:{getAbstractFileByPath:()=>null,getFolderByPath:()=>({}),createBinary},
+  } as unknown as App);
+  const buttons: Record<string,{onclick?:()=>void}> = {};
+  let mode:'full'|'read' = 'full';
+  const open = jest.spyOn(Modal.prototype,'open').mockImplementation(function(this:InstanceType<typeof Modal>){
+    Object.assign(this,{
+      contentEl:{createEl:()=>({}),createDiv:()=>({createSpan:jest.fn(),querySelectorAll:()=>[],
+        createEl:(_:string,args:{text:string})=>(buttons[args.text]={})})},
+      setTitle:jest.fn(),close:()=>this.onClose(),
+    });
+    this.onOpen();
+    mode='read';
+    buttons.Accept.onclick!();
+  });
+  try {
+    const result=await device.reviewPending({uncertain:false,payload:{action:'deliver',folder:'Notes',filename:'a.md',base64:'YQ=='}},'one',()=>mode);
+    expect(open).toHaveBeenCalled();
+    expect(result).toMatchObject({ok:false,status:'read_only'});
+    expect(createBinary).not.toHaveBeenCalled();
+  } finally {open.mockRestore();}
+});

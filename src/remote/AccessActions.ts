@@ -29,10 +29,10 @@ export function describeAction(target: AccessAction) {
     return target.vaultName + ' · Full Mac access as your Mac user ' + limit + '. ' +
       (time.scope === 'turn' ? 'Ends with this turn. Runs even if disconnected. Stop requires a connection.' :
         'Shared by messages in this chat. Disconnecting or switching chats ends access.') +
-      ' Vault changes still require review.';
+      ' Vault access is controlled separately.';
   }
   if (target.kind === 'session' && target.turnMinutes) return target.vaultName +
-    ' · Full Mac access for one turn, up to ' + target.turnMinutes + ' minutes from approval. Runs as your Mac user even when disconnected. Stop requires a connection. Vault changes still need device approval.';
+    ' · Full Mac access for one turn, up to ' + target.turnMinutes + ' minutes from approval. Runs as your Mac user even when disconnected. Stop requires a connection. Vault access is controlled separately.';
   if (target.kind === 'session') return target.vaultName +
     ' · Full Mac access for this chat until the 15-minute timer ends. Files, commands and networking run as your Mac user. Only Extend resets the timer.';
   if (target.kind === 'register') return target.vaultName + ' · Register a passkey for this paired device.';

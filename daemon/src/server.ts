@@ -81,6 +81,7 @@ interface RuntimeHost {
   replayOnly?: boolean;
   reviews?: PendingReviews;
   deferReviews?: boolean;
+  vaultReadOnly?: boolean;
   reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
@@ -533,6 +534,9 @@ export class PocketCodexServer {
         }
         if (!host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
         const canQueue = !!host.reviews && ['replace','edit_file','deliver','move','trash','mkdir'].includes(args.action);
+        if (host.vaultReadOnly && ['replace','edit_file','deliver','move','trash','mkdir'].includes(args.action)) {
+          return {ok:false,status:'read_only',error:'Vault access is read-only for this turn. Do not retry.'};
+        }
         if (!host.ownerSocket && ['read','find'].includes(args.action) && host.reviews) {
           this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Waiting up to 5 minutes for the device Vault…_\n\n'}});
           await this.waitForDevice(host);
@@ -740,6 +744,7 @@ export class PocketCodexServer {
 
     host.reviews?.remember(null);
     host.deferReviews = params.deferReviews === true;
+    host.vaultReadOnly = params.vaultReadOnly === true;
     host.queryRunning = true;
     host.activeQueryGrant = params.sessionGrant;
     host.buffer = [];

@@ -199,6 +199,7 @@ export interface RuntimeCallParams {
 
 export interface RuntimeQueryParams {
   deferReviews?: boolean;
+  vaultReadOnly?: boolean;
   sessionGrant?: string;
   access?: { finishLoginRequest: string; mac: string };
   runtimeId: string;

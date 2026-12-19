@@ -57,6 +57,7 @@ import {
   turnRequestToWire,
 } from './protocol';
 import type { RemoteClient } from './RemoteClient';
+import { vaultMode, type VaultPermission } from './VaultAccess';
 
 interface QueryQueueItem {
   ev: QueryEvent;
@@ -186,7 +187,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.releaseRuntime();
     this.setReady(false);
   }
-  private readonly mobileVault?: { readonly vaultName?: string; call: (payload: unknown) => Promise<unknown>; cancel: () => void };
+  private readonly mobileVault?: { readonly vaultName?: string; call: (payload: unknown, permission?:VaultPermission) => Promise<unknown>; cancel: () => void };
   private readonly client: RemoteClient;
   private readonly capabilities: ProviderCapabilities;
 
@@ -323,7 +324,8 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.queryActive = true;
 
     const params: RuntimeQueryParams = {
-      ...(this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
+      ...(vaultMode(this) === 'read' ? {vaultReadOnly:true} : {}),
+      ...(vaultMode(this) === 'write' && this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
       runtimeId,
       request: turnRequestToWire(turn.request),
       history: conversationHistory,
@@ -693,7 +695,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     switch (kind) {
       case 'mobileVault':
         if (!this.queryActive || this.disposed) return null;
-        return this.mobileVault?.call(payload) ?? null;
+        return this.mobileVault?.call(payload,()=>vaultMode(this)) ?? null;
       case 'approval': {
         const p = payload as ApprovalCallbackPayload;
         if (!this.approvalCallback) return 'deny';

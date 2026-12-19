@@ -2,6 +2,7 @@ import type { App } from 'obsidian';
 
 interface WaitingEdit {
   path: string;
+  pendingId?: string;
   reveal: () => Promise<void>;
 }
 
@@ -10,6 +11,11 @@ const listeners = new WeakMap<App,Set<()=>void>>();
 
 export function liveReviews(app:App) {
   return Array.from(waiting.get(app) ?? []);
+}
+
+export function remainingReviews<T extends {id:string}>(app:App,items:readonly T[]) {
+  const open = new Set(liveReviews(app).map(edit=>edit.pendingId));
+  return items.filter(item=>!open.has(item.id));
 }
 
 export function watchReviews(app:App, listener:()=>void) {

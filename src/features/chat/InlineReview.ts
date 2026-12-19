@@ -38,7 +38,7 @@ export class InlineReview {
 
   constructor(private app: App, private path: string, private text: string,
     private start: number, private before: string, private after: string,
-    private origin?: MarkdownView) {}
+    private origin?: MarkdownView, private pendingId?: string) {}
 
   onOpen(): void {}
   onClose(): void {}
@@ -116,7 +116,7 @@ export class InlineReview {
       window.requestAnimationFrame(align);
     };
     cm.dispatch({ effects: show.of(marks) });
-    this.unregister = registerReview(this.app,{path:this.path,reveal:async()=>{
+    this.unregister = registerReview(this.app,{path:this.path,pendingId:this.pendingId,reveal:async()=>{
       if (this.closed || view.file !== file) throw new Error('This review has ended.');
       await workspace.revealLeaf(leaf);
       if (this.closed) return;

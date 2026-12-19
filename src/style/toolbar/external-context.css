@@ -332,3 +332,66 @@
   max-height: 35vh;
   overflow: auto;
 }
+
+.modal.pocket-codex-review-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-height: 85vh;
+  max-height: 85dvh;
+  width: min(44rem, 94vw);
+}
+
+.pocket-codex-review-list .glovebox-review-queue {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: var(--size-4-2);
+  overflow: hidden;
+}
+
+.pocket-codex-review-tools,
+.pocket-codex-review-buttons,
+.pocket-codex-review-list label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--size-4-2);
+  flex-wrap: wrap;
+}
+
+.pocket-codex-review-tools > div {
+  flex: 1;
+  min-width: 8rem;
+  color: var(--text-muted);
+}
+
+.pocket-codex-review-list .pocket-codex-review-rows {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: var(--size-4-2);
+}
+
+.pocket-codex-review-list .glovebox-review-entry {
+  margin: 0;
+  padding-block: var(--size-4-3);
+}
+
+.pocket-codex-review-list button {
+  min-height: 40px;
+  width: auto;
+  flex: none;
+}
+
+.pocket-codex-review-list .pocket-codex-review-buttons {
+  margin-inline-start: auto;
+}
+
+.pocket-codex-review-list .glovebox-review-entry small {
+  margin-top: var(--size-4-1);
+}
+
+.pocket-codex-review-list .glovebox-review-queue [hidden] {
+  display: none;
+}

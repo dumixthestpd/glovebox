@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 
-import { liveReviews, registerReview, reviewBounds, watchReviews } from '@/features/chat/LiveReviews';
+import { liveReviews, registerReview, remainingReviews, reviewBounds, watchReviews } from '@/features/chat/LiveReviews';
 
 test('waiting edits are available across tabs and isolated by app until closed', () => {
   const app = {} as App;
@@ -25,4 +25,15 @@ test('the panel fits between the editor header and the visible keyboard', () => 
   expect(reviewBounds(116,896,0,896)).toEqual({top:122,height:768});
   expect(reviewBounds(116,896,0,490)).toEqual({top:122,height:362});
   expect(reviewBounds(-72,680,90,420)).toEqual({top:96,height:408});
+});
+
+test('deduplicates reopened proposals by id across tabs without hiding other edits to the same note', () => {
+  const app = {} as App;
+  const one = registerReview(app,{path:'A.md',pendingId:'saved-1',reveal:jest.fn()});
+  const two = registerReview(app,{path:'A.md',reveal:jest.fn()});
+  const queue = [{id:'saved-1'},{id:'saved-2'}];
+  expect(remainingReviews(app,queue)).toEqual([{id:'saved-2'}]);
+  one();
+  expect(remainingReviews(app,queue)).toEqual(queue);
+  two();
 });

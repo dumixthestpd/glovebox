@@ -7,10 +7,13 @@ import { ConfirmModal } from '../shared/modals/ConfirmModal';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
+import type { VaultPermission } from './VaultAccess';
 
 type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
 
 type Review = {
+  permission: VaultPermission;
+  replacement?: string;
   inline?: InlineReview;
   operation?: 'move' | 'trash' | 'mkdir';
   target: string;
@@ -52,7 +55,10 @@ export class MobileVault {
   private canDefer = false;
   private reviewingPending = false;
 
-  async reviewPending(item: PendingItem) {
+  private pendingId?: string;
+
+  async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write') {
+    this.pendingId = id;
     const {payload, digest, uncertain} = item;
     const action = String(payload.action);
     if (!['mkdir','deliver','replace','edit_file','move','trash'].includes(action)) throw new Error('Invalid proposal.');
@@ -73,8 +79,8 @@ export class MobileVault {
     }
     this.reviewingPending = true;
     try {
-      return await this.call({...payload, revision}) as {ok:boolean; status?:string; error?:string};
-    } finally { this.reviewingPending = false; }
+      return await this.call({...payload, revision},permission) as {ok:boolean; status?:string; error?:string};
+    } finally { this.reviewingPending = false; this.pendingId = undefined; }
   }
 
   constructor(private app: App) {}
@@ -87,8 +93,22 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private review({ inline, operation, target, generation, next, render, apply }: Review): Promise<unknown> {
+  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
+    if (permission() === 'read') return {ok:false,status:'read_only',error:'This chat has read-only Vault access.'};
+    if (!this.reviewingPending && permission() === 'full') {
+      let attempted = false;
+      try {
+        await apply(replacement ?? '', () => {
+          if (generation !== this.generation || permission() !== 'full') throw new Error('Vault access changed.');
+          attempted = true;
+        });
+        return {ok:true, status:'applied', path:target};
+      } catch (error) {
+        return {ok:false,status:attempted?'save_unconfirmed':'changed',path:target,
+          error:attempted?'Check the Vault before retrying.':String(error)};
+      }
+    }
     return new Promise(resolve => {
       const modal = inline ?? new Modal(this.app);
       this.modal = modal;
@@ -109,6 +129,7 @@ export class MobileVault {
           const label = operation === 'trash' ? 'Moved to Vault trash' : operation === 'move' ? 'Moved' : 'Saved on this device';
           new Notice(`${label} · ${target}`);
         }
+        if (status === 'read_only') new Notice('Read only. Switch to Write before approving this change.');
         if (status === 'changed') new Notice('File changed or unavailable. Read it again before editing.');
         if (status === 'save_unconfirmed') new Notice(operation === 'trash'
           ? `Removal unconfirmed. Check the original, any retained copy and .trash before retrying · ${target}`
@@ -152,10 +173,13 @@ export class MobileVault {
           actions.querySelectorAll('button').forEach(button => { button.disabled = true; });
           let attempted = false;
           try {
-            await apply(input?.value ?? '', () => { attempted = true; });
+            await apply(input?.value ?? '', () => {
+              if (permission() === 'read' || generation !== this.generation) throw new Error('Vault access changed.');
+              attempted = true;
+            });
             finish('applied');
           } catch {
-            finish(attempted ? 'save_unconfirmed' : 'changed');
+            finish(attempted ? 'save_unconfirmed' : permission() === 'read' ? 'read_only' : 'changed');
           } finally {
             modal.close();
           }
@@ -165,7 +189,7 @@ export class MobileVault {
     });
   }
 
-  private async fileReview(raw: Record<string, unknown>, generation: number) {
+  private async fileReview(raw: Record<string, unknown>, generation: number, permission: VaultPermission) {
     const { filename, base64, action, path, revision } = raw;
     if (typeof filename !== 'string' || typeof base64 !== 'string' || base64.length > Math.ceil(maxDelivery / 3) * 4) {
       throw new Error('Invalid file.');
@@ -197,7 +221,7 @@ export class MobileVault {
     const previews: Array<() => void> = [];
     try {
       return await this.review({
-        target, generation,
+        permission, target, generation,
         next: prior ? 'Read again with mobile_read, revise the export and call mobile_edit_file.' : 'Revise the export and call mobile_deliver again.',
         render: content => {
           content.createEl('p', { text: (prior ? 'Replace · ' : 'Create · ') + target });
@@ -247,7 +271,7 @@ export class MobileVault {
       .find((view): view is MarkdownView => view instanceof MarkdownView && view.file === file && view.getMode() === 'source');
   }
 
-  private async organize(action: 'move' | 'trash', raw: Record<string, unknown>, generation: number) {
+  private async organize(action: 'move' | 'trash', raw: Record<string, unknown>, generation: number, permission: VaultPermission) {
     const { vault, fileManager } = this.app;
     const { path, revision, destination, keep } = raw;
     const prior = this.snapshot;
@@ -303,7 +327,7 @@ export class MobileVault {
     if (this.snapshot !== prior || this.modal) throw new Error('Read the file again.');
     this.snapshot = undefined;
     return this.review({
-      operation: action, generation, target: moving ? target! : source,
+      permission, operation: action, generation, target: moving ? target! : source,
       next: 'Read the source again and revise the proposal using the feedback.',
       render: content => {
         content.createEl('p', { text: 'Vault · ' + vault.getName() });
@@ -333,7 +357,7 @@ export class MobileVault {
     });
   }
 
-  private async createFolder(path: unknown, generation: number) {
+  private async createFolder(path: unknown, generation: number, permission: VaultPermission) {
     const { vault } = this.app;
     if (typeof path !== 'string' || !visible(path) || path.split('/').some(part => part.trim() !== part)) {
       throw new Error('Use a visible Vault-relative folder path.');
@@ -345,7 +369,7 @@ export class MobileVault {
     const available = () => original && original === folder() && !vault.getAbstractFileByPath(path);
     if (!available()) throw new Error('Check the parent directory and choose an unused folder name.');
     return this.review({
-      operation: 'mkdir', target: path, generation,
+      permission, operation: 'mkdir', target: path, generation,
       next: 'Check the requested destination and propose the revised folder.',
       render: content => {
         content.createEl('p', { text: 'Vault · ' + vault.getName() });
@@ -361,18 +385,21 @@ export class MobileVault {
     });
   }
 
-  async call(raw: unknown): Promise<unknown> {
+  async call(raw: unknown, permission:VaultPermission = ()=>'write'): Promise<unknown> {
     try {
       const generation = this.generation;
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
       const { vault, workspace } = this.app;
+      if (permission() === 'read' && ['mkdir','deliver','move','trash','replace','edit_file'].includes(String(action))) {
+        return {ok:false,status:'read_only',error:'This chat has read-only Vault access. Do not retry or write to a synced copy.'};
+      }
       if (this.modal) throw new Error('Finish the existing proposal first.');
       this.canDefer = (raw as Record<string, unknown>).canDefer === true;
       if (this.canDefer && !this.reviewingPending && typeof document !== 'undefined' && document.hidden &&
           ['mkdir','deliver','move','trash','replace','edit_file'].includes(String(action))) return {status:'defer'};
-      if (action === 'mkdir') return await this.createFolder(path, generation);
+      if (action === 'mkdir') return await this.createFolder(path, generation, permission);
       if (action === 'move' || action === 'trash') {
-        return await this.organize(action, raw as Record<string, unknown>, generation);
+        return await this.organize(action, raw as Record<string, unknown>, generation, permission);
       }
       if (action === 'confirm_mcp') {
         const { summary } = raw as { summary?: unknown };
@@ -390,7 +417,7 @@ export class MobileVault {
       }
       const active = workspace.getActiveFile();
       if (action === 'deliver' || action === 'edit_file') {
-        return await this.fileReview(raw as Record<string, unknown>, generation);
+        return await this.fileReview(raw as Record<string, unknown>, generation, permission);
       }
       if (action === 'find') {
         const key = String(query ?? '').toLowerCase();
@@ -435,10 +462,10 @@ export class MobileVault {
       }
       this.snapshot = undefined;
       return await this.review({
-        target, generation,
+        permission, replacement:after, target, generation,
         next: 'Continue this turn. Call mobile_read for this path, then mobile_replace with the revised proposal based on the feedback.',
         inline: /\.md$/i.test(target)
-          ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view) : undefined,
+          ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view, this.pendingId) : undefined,
         render: content => renderReviewFields(content, target, before, after),
         apply: async (replacement, started) => {
           const verify = (text: string, baseline = snapshot.text) => {

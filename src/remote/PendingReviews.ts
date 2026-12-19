@@ -1,10 +1,11 @@
 import { type App, Modal, Notice } from 'obsidian';
 
-import { liveReviews, watchReviews } from '../features/chat/LiveReviews';
+import { liveReviews, remainingReviews, watchReviews } from '../features/chat/LiveReviews';
 import { checkDelivery, visible, writeAttachment } from './attachment';
 import { MobileVault } from './MobileVault';
 import { deferReviewKey, type PendingItem, type PendingSummary } from './pendingTypes';
 import { getRemoteClient } from './registration';
+import type { VaultPermission } from './VaultAccess';
 
 const busy = new WeakSet<App>();
 
@@ -22,36 +23,50 @@ export function batchText(item: PendingItem, expected: string) {
   return { bytes, text:new TextDecoder('utf-8', { fatal:true }).decode(bytes), folder };
 }
 
-export function mountPendingReviews(app: App, row: HTMLElement) {
+export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermission = ()=>'write') {
   const doc = row.ownerDocument;
   const client = getRemoteClient();
   const vaultName = app.vault.getName();
   const button = row.createEl('button', {text:'Review', attr:{type:'button','aria-label':'Pending Vault reviews'}});
   let disposed = false;
   let request = 0;
-  let queued = 0;
-  let reviewingSaved = false;
+  let queued: PendingSummary[] = [];
+  let render: (()=>void) | undefined;
+  let close: (()=>void) | undefined;
+  let status = 'Loading saved proposals…';
   const count = () => {
     const live = liveReviews(app).length;
-    const total = live + queued - (reviewingSaved && live && queued ? 1 : 0);
+    const total = live + remainingReviews(app,queued).length;
     button.textContent = total ? 'Review ' + total : 'Review';
   };
-  const unwatch = watchReviews(app,count);
+  const changed = () => { count(); render?.(); };
+  const unwatch = watchReviews(app,changed);
   count();
   const list = async () => {
     const key = ++request;
     const items = await client.rpc<PendingSummary[]>('review.list', {vaultName});
-    if (!disposed && key === request) { queued = items.length; count(); }
+    if (!disposed && key === request) {
+      const redraw = status || JSON.stringify(items) !== JSON.stringify(queued);
+      queued = items;
+      status = '';
+      if (redraw) changed();
+    }
     return items;
   };
   const refresh = () => {
-    if (!disposed && client.getState() === 'connected' && !doc?.hidden) {
-      void list().catch(() => undefined);
-    }
+    if (disposed || doc?.hidden || (!render && client.getState() !== 'connected')) return;
+    void list().catch(() => {
+      if (disposed) return;
+      status = 'Could not refresh saved proposals. Check the Mac connection.';
+      changed();
+    });
   };
   const get = (id:string) => client.rpc<PendingItem>('review.get',{vaultName,id});
   const remove = async (id:string) => {
     await client.rpc('review.remove',{vaultName,id});
+    ++request;
+    queued = queued.filter(item => item.id !== id);
+    changed();
     doc.defaultView?.dispatchEvent(new Event('glovebox-reviews'));
   };
   const exclusive = async (run: () => Promise<void>) => {
@@ -61,36 +76,45 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
     finally { busy.delete(app); count(); }
   };
 
-  const open = async () => {
-    const items = await list();
-    if (disposed) return;
+  const open = () => {
+    if (disposed || render) return;
     const modal = new Modal(app);
-    modal.setTitle('Pending reviews · ' + vaultName);
+    modal.setTitle('Vault reviews · ' + vaultName);
+    modal.modalEl.addClass('pocket-codex-review-list');
     const root = modal.contentEl;
     root.addClass('glovebox-review-queue');
     const label = root.createEl('label');
     const toggle = label.createEl('input',{type:'checkbox'});
     toggle.checked = app.loadLocalStorage(deferReviewKey) === true;
     toggle.onchange = () => app.saveLocalStorage(deferReviewKey, toggle.checked);
-    label.createSpan({text:' Queue proposals from future messages for later review'});
-    root.createEl('p',{text:'Proposals stay on this Mac until saved or discarded. Each existing file is checked again before review.'});
-    if (!items.length) root.createEl('p',{text:'No pending changes.'});
+    label.createSpan({text:' Queue future Write proposals for later review'});
+    if (mode()==='read') root.createEl('p',{text:'Read only. Switch to Write to approve saved changes.'});
+    const actions = root.createDiv({cls:'pocket-codex-review-tools'});
+    const summary = actions.createDiv();
+    actions.createEl('button',{text:'Refresh'}).onclick = refresh;
+    const rows = root.createDiv({cls:'pocket-codex-review-rows'});
     const selected = new Map<string, PendingSummary>();
-    const preview = root.createEl('button',{text:'Preview selected', cls:'mod-cta'});
+    const preview = actions.createEl('button',{text:'Preview selected', cls:'mod-cta'});
     preview.disabled = true;
-    preview.hidden = !items.some(item => item.batch);
+    const update = () => {
+      preview.disabled = !selected.size;
+      preview.textContent = selected.size ? 'Preview selected (' + selected.size + ')' : 'Preview selected';
+    };
     preview.onclick = () => void exclusive(async () => {
+      if (mode()==='read') throw new Error('Switch to Write to save changes.');
       const group = [...selected.values()];
       if (!group.length) return;
       const batch = new Modal(app);
       batch.setTitle('Review new files · ' + vaultName);
+      batch.modalEl.addClass('pocket-codex-review-list');
       batch.contentEl.addClass('glovebox-review-queue');
+      const pages = batch.contentEl.createDiv({cls:'pocket-codex-review-rows'});
       const files: (PendingSummary & ReturnType<typeof batchText>)[] = [];
       for (const summary of group) {
         const file = batchText(await get(summary.id), summary.path);
         files.push({ ...file, ...summary });
-        batch.contentEl.createEl('h4',{text:summary.path});
-        batch.contentEl.createEl('pre',{text:file.text});
+        pages.createEl('h4',{text:summary.path});
+        pages.createEl('pre',{text:file.text});
       }
       const accept = batch.contentEl.createEl('button',{text:'Save ' + files.length + ' new files', cls:'mod-cta'});
       accept.onclick = () => void exclusive(async () => {
@@ -102,9 +126,12 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
             if (!app.vault.getFolderByPath(file.folder)) throw new Error('Review the destination folder first.');
             const current = batchText(await get(file.id),file.path);
             if (current.text !== file.text || !accept.isConnected) throw new Error('Review changed or closed.');
+            if (mode()==='read') throw new Error('Vault is read only.');
             await writeAttachment(app.vault,file.path,file.bytes);
             saved++;
+            app.saveLocalStorage('glovebox.saved.' + file.id,true);
             await remove(file.id);
+            app.saveLocalStorage('glovebox.saved.' + file.id,null);
           }
         } finally {
           batch.close();
@@ -112,84 +139,91 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
           refresh();
         }
       });
+      if (!root.isConnected) return;
       modal.close();
       batch.open();
     });
-    for (const item of items) {
-      const line = root.createDiv({cls:'glovebox-review-entry'});
-      if (item.batch) {
-        const check = line.createEl('input',{type:'checkbox',attr:{'aria-label':'Select ' + item.path}});
-        check.onchange = () => {
-          if (check.checked) selected.set(item.id,item);
-          else selected.delete(item.id);
-          preview.disabled = !selected.size;
-          preview.textContent = 'Preview selected (' + selected.size + ')';
+    render = () => {
+      const items = remainingReviews(app,queued);
+      const edits = liveReviews(app);
+      const previous = rows.scrollTop;
+      rows.empty();
+      summary.textContent = status || (edits.length || items.length
+        ? edits.length + ' live · ' + items.length + ' saved for later' : 'No pending changes.');
+      for (const edit of edits) {
+        const line = rows.createDiv({cls:'glovebox-review-entry'});
+        const name = line.createDiv();
+        name.createEl('strong',{text:edit.path});
+        name.createEl('small',{text:'Open in editor'});
+        line.createEl('button',{text:'Open edit',cls:'mod-cta'}).onclick = () => {
+          modal.close();
+          void edit.reveal().catch(message);
         };
       }
-      const name = line.createDiv();
-      name.createEl('strong',{text:item.path});
-      name.createEl('small',{text:(item.uncertain ? 'Check previous save · ' : '') + item.action + ' · ' + new Date(item.created).toLocaleString()});
-      line.createEl('button',{text:'Review'}).onclick = () => void exclusive(async () => {
-        const data = await get(item.id);
-        if (!line.isConnected || app.vault.getName() !== vaultName) return;
-        const receipt = 'glovebox.saved.' + item.id;
-        if (app.loadLocalStorage(receipt) === true) {
-          throw new Error('Already saved on this device. Check the Vault and discard the proposal.');
+      for (const id of selected.keys()) if (!items.some(item=>item.id===id)) selected.delete(id);
+      preview.hidden = mode()==='read' || !items.some(item=>item.batch && !app.loadLocalStorage('glovebox.saved.' + item.id));
+      update();
+      for (const item of items) {
+        const line = rows.createDiv({cls:'glovebox-review-entry'});
+        const alreadySaved = app.loadLocalStorage('glovebox.saved.' + item.id) === true;
+        if (item.batch && !alreadySaved && mode()!=='read') {
+          const check = line.createEl('input',{type:'checkbox',attr:{'aria-label':'Select ' + item.path}});
+          check.checked = selected.has(item.id);
+          check.onchange = () => {
+            if (check.checked) selected.set(item.id,item);
+            else selected.delete(item.id);
+            update();
+          };
         }
-        modal.close();
-        reviewingSaved = true;
-        const result = await new MobileVault(app).reviewPending(data).finally(()=>{ reviewingSaved = false; });
-        if (result.status === 'applied' || result.status === 'exists') {
-          app.saveLocalStorage(receipt, true);
-          await remove(item.id);
-          app.saveLocalStorage(receipt, null);
-        }
-        else if (result.error) throw new Error(result.error);
-        else new Notice('Proposal kept for later review.');
-      });
-      const discard = line.createEl('button',{text:'Discard'});
-      discard.onclick = () => {
-        if (discard.textContent === 'Discard') { discard.textContent = 'Confirm discard'; return; }
-        void exclusive(async () => {
-          await remove(item.id);
-          app.saveLocalStorage('glovebox.saved.' + item.id, null);
-          selected.delete(item.id);
-          preview.disabled = !selected.size;
-          line.remove();
+        const name = line.createDiv();
+        name.createEl('strong',{text:item.path});
+        name.createEl('small',{text:(alreadySaved ? 'Saved locally · ' : item.uncertain ? 'Check previous save · ' : '') + item.action + ' · ' + new Date(item.created).toLocaleString()});
+        const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});
+        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:'Review'}).onclick = () => void exclusive(async () => {
+          if (mode()==='read') throw new Error('Switch to Write to review saved proposals.');
+          const data = await get(item.id);
+          if (!line.isConnected || app.vault.getName() !== vaultName) return;
+          const receipt = 'glovebox.saved.' + item.id;
+          if (app.loadLocalStorage(receipt) === true) {
+            throw new Error('Already saved on this device. Check the Vault and discard the proposal.');
+          }
+          modal.close();
+          const result = await new MobileVault(app).reviewPending(data,item.id,mode);
+          if (result.status === 'applied' || result.status === 'exists') {
+            app.saveLocalStorage(receipt, true);
+            await remove(item.id);
+            app.saveLocalStorage(receipt, null);
+          }
+          else if (result.error) throw new Error(result.error);
+          else new Notice('Proposal kept for later review.');
         });
-      };
-    }
+        const discard = buttons.createEl('button',{text:alreadySaved ? 'Clear' : 'Discard'});
+        discard.onclick = () => {
+          if (discard.textContent === 'Discard') { discard.textContent = 'Confirm'; discard.addClass('mod-warning'); return; }
+          void exclusive(async () => {
+            await remove(item.id);
+            app.saveLocalStorage('glovebox.saved.' + item.id, null);
+            selected.delete(item.id);
+            update();
+          });
+        };
+      }
+      rows.scrollTop = previous;
+    };
+    close = () => modal.close();
+    modal.onClose = () => { close = undefined; render = undefined; };
     modal.open();
+    render();
+    refresh();
   };
-  button.onclick = () => {
-    const edits = liveReviews(app);
-    if (!edits.length) { void exclusive(open); return; }
-    const modal = new Modal(app);
-    modal.setTitle('Waiting for you · ' + vaultName);
-    const root = modal.contentEl;
-    root.addClass('glovebox-review-queue');
-    for (const edit of edits) {
-      const line = root.createDiv({cls:'glovebox-review-entry'});
-      line.createDiv({text:edit.path});
-      line.createEl('button',{text:'Open edit',cls:'mod-cta'}).onclick = () => {
-        modal.close();
-        void edit.reveal().catch(message);
-      };
-    }
-    if (!busy.has(app)) {
-      root.createEl('button',{text:'Saved for later'}).onclick = () => {
-        modal.close();
-        void exclusive(open);
-      };
-    }
-    modal.open();
-  };
+  button.onclick = open;
   const unsubscribe = client.onConnectionChange(state => { if (state === 'connected') refresh(); });
   doc?.addEventListener('visibilitychange',refresh);
   doc?.defaultView?.addEventListener?.('glovebox-reviews',refresh);
   refresh();
   return () => {
     disposed = true;
+    close?.();
     unwatch();
     unsubscribe();
     doc?.removeEventListener('visibilitychange', refresh);
