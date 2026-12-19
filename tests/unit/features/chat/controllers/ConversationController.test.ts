@@ -1,6 +1,7 @@
 import { createMockEl } from '@test/helpers/mockElement';
 import { Menu, Notice } from 'obsidian';
 
+import { HistoryLoadError } from '@/core/providers/types';
 import { ConversationController, type ConversationControllerDeps } from '@/features/chat/controllers/ConversationController';
 import { ChatState } from '@/features/chat/state/ChatState';
 import { confirm } from '@/shared/modals/ConfirmModal';
@@ -1211,6 +1212,20 @@ describe('ConversationController', () => {
       deps.getHistoryDropdown = () => dropdown;
     });
 
+    it('shows a retry instruction without replacing the open conversation on a failed selection', async () => {
+      deps.state.currentConversationId = 'current';
+      (deps.plugin.getConversationList as jest.Mock).mockReturnValue([
+        { id: 'other', title: 'Other', createdAt: 2000, lastResponseAt: 1000 },
+      ]);
+      const message = 'Reconnect and select this title again.';
+      (deps.plugin.switchConversation as jest.Mock).mockRejectedValueOnce(new HistoryLoadError(message));
+      controller.updateHistoryDropdown();
+      dropdown.children[1].children[0]._eventListeners.get('click')[0]({ stopPropagation: jest.fn() });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(mockNotice).toHaveBeenCalledWith(message);
+      expect(deps.state.currentConversationId).toBe('current');
+    });
+
     it('should switch conversation when clicking a non-current item content', async () => {
       deps.state.currentConversationId = 'conv-1';
 
@@ -1296,14 +1311,15 @@ describe('ConversationController', () => {
       }
 
       const origCreateEl = item.createEl;
-      item.createEl = jest.fn().mockReturnValue(mockInput) as any;
+      item.closest = jest.fn().mockReturnValue(null);
+      item.createEl = jest.fn().mockReturnValueOnce(mockInput).mockReturnValue(createMockEl()) as any;
 
       try {
         clickHandlers![0]({ stopPropagation: jest.fn() });
 
         expect(item.createEl).toHaveBeenCalledWith('input', {
           cls: 'pocket-codex-rename-input',
-          attr: { type: 'text', value: 'Test Title' },
+          attr: expect.objectContaining({ type: 'text', value: 'Test Title', enterkeyhint: 'done', autocorrect: 'off' }),
         });
         expect(titleEl!.replaceWith).toHaveBeenCalledWith(mockInput);
       } finally {

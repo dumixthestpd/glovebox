@@ -35,7 +35,10 @@ The commands **Open chat in a tab**, **Open chat beside the editor** and **Open 
 
 - `mobile_find` lists visible Vault files. `mobile_read` returns a revision for the most recently read file. Use `mobile_replace` for a unique text passage, including CSV and Canvas text.
 - For binary or long files, reading sends a temporary working copy to the paired host. `mobile_edit_file` proposes a same-extension replacement at the original device path. The host attempts to remove staged inputs when the turn ends. Agent-created outputs can persist. Keep sensitive data off untrusted hosts.
-- `mobile_deliver` proposes a new file using the device attachment settings. Supply one filename at the workspace root. Host symlinks, hard links and nested paths are rejected.
+- `mobile_deliver` proposes a new file using the device attachment settings. Supply one filename at the workspace root. An optional `folder` targets an existing visible Vault folder. Host symlinks, hard links and nested paths are rejected.
+- `mobile_move` proposes moving or renaming one visible file. The destination must be free, keep the extension and have an existing parent folder. Obsidian applies your link update preferences.
+- `mobile_trash` proposes moving one file into the Vault's `.trash` folder. For duplicates, provide `keep` with the other path. The device checks both copies before review and again on confirmation. Check incoming links before accepting. Sync may propagate removals. Concurrent changes can still occur during an operation.
+- Both actions require a fresh `mobile_read` of the source, its path and revision, and a separate device decision, including under Full. Save and close non-Markdown editors first. Update both the host and plugin and start a new chat to obtain new tools. Existing Codex threads retain their original tools.
 - Files are limited to 8 MiB. Hidden paths, including `.obsidian`, are excluded. Image previews, optional PDF pages and byte comparisons help inspect changes. Other formats may only show metadata and a byte summary. File editing depends on tools available on the host.
 - Obsidian processes closed text edits through `Vault.process`. For binary replacements Glovebox checks the original bytes before writing and verifies the result afterwards. A concurrent sync can still race with that write. Check the file before retrying an uncertain save.
 - Image generation requires a supporting model or a configured service. Export a generated image into the code workspace and use the same review flow.
@@ -54,7 +57,7 @@ Use the arrows to jump between changes. The header shows the line and change num
 
 ## Vault workspaces on the Mac
 
-Development build 0.1.0-dev.11 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.12 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
@@ -97,7 +100,9 @@ In **Mac workspace → MCP servers → Manage**, choose **Review** and read the 
 
 The three hosted presets use third-party services. They receive the arguments of each call, including search text or formulas. Keep confidential material out of requests. Review is per project and per server, with no separate prompt for every query. Registration uses Codex's native HTTP support and an explicit tool list. It requires no package or API key. Availability depends on the host.
 
-Local installers require the corresponding package manager on the daemon's PATH and install packages on the Mac. Server registration is project-specific. For other tools, set CODEX_HOME to the project's private codex directory and use the Codex CLI on the Mac. To remove a registration, run `codex mcp remove openalex` with the corresponding preset ID. Local package files remain installed.
+Local installers require the corresponding package manager on the daemon's PATH and install packages on the Mac. Server registration is project-specific. To remove a registration, set `CODEX_HOME` to the project's private Codex directory and run `codex mcp remove openalex` with the corresponding server ID. Local package files remain installed.
+
+For a custom server, unlock **Full** and ask for native Codex registration. Glovebox instructs the agent to show the endpoint or pinned package, permissions and target project, wait for confirmation in chat, then use `codex mcp add` and verify with `codex mcp get`. This confirmation relies on the agent following instructions. Full access allows shell commands outside the project. For a host-enforced installation prompt, stay in workspace mode and use a preset. A registered server may still need sign-in before its tools work.
 
 ### Mobile chat titles
 

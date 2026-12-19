@@ -194,6 +194,18 @@
   color: var(--interactive-accent);
 }
 
+/* The keyboard leaves little space above the composer on landscape tablets. */
+body.pocket-codex-mobile .pocket-codex-history-menu.is-renaming {
+  top: 0;
+  bottom: auto;
+}
+
+body.pocket-codex-mobile .pocket-codex-history-menu.is-renaming .pocket-codex-history-header,
+body.pocket-codex-mobile .pocket-codex-history-menu.is-renaming .pocket-codex-history-list > :not(.is-renaming),
+.pocket-codex-history-item.is-renaming .pocket-codex-history-item-actions {
+  display: none;
+}
+
 .pocket-codex-rename-input {
   width: 100%;
   padding: 2px 4px;

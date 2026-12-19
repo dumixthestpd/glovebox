@@ -26,6 +26,7 @@ import type {
   TitleGenerationCallback,
   TitleGenerationService,
 } from '../core/providers/types';
+import { HistoryLoadError } from '../core/providers/types';
 import type { Conversation, InstructionRefineResult } from '../core/types';
 import type PocketCodexPlugin from '../main';
 import { CLAUDE_PROVIDER_CAPABILITIES } from '../providers/claude/capabilities';
@@ -50,12 +51,6 @@ import { RemoteClient } from './RemoteClient';
 
 const sharedClient = new RemoteClient();
 const liveRuntimes = new Set<RemoteChatRuntime>();
-
-sharedClient.setReconnectedHook(() => {
-  for (const runtime of liveRuntimes) {
-    void runtime.reattach();
-  }
-});
 
 export function getRemoteClient(): RemoteClient {
   return sharedClient;
@@ -84,6 +79,9 @@ class RemoteConversationHistoryService implements ProviderConversationHistorySer
 
   async hydrateConversationHistory(conversation: Conversation): Promise<void> {
     if (conversation.messages.length > 0) return;
+    const state = conversation.providerState;
+    if (!conversation.sessionId && !state?.threadId && !state?.forkSource) return;
+    let result: HistoryHydrateResult;
     try {
       const params: HistoryHydrateParams = {
         vaultName: this.plugin.app.vault.getName(),
@@ -96,16 +94,17 @@ class RemoteConversationHistoryService implements ProviderConversationHistorySer
           createdAt: conversation.createdAt,
         },
       };
-      const result = await sharedClient.rpc<HistoryHydrateResult>('history.hydrate', params);
-      if (Array.isArray(result.messages) && result.messages.length > 0) {
-        conversation.messages = result.messages;
-      }
-      if (result.usage) conversation.usage = result.usage;
-      if (result.providerState) conversation.providerState = result.providerState;
+      result = await sharedClient.rpc<HistoryHydrateResult>('history.hydrate', params);
     } catch {
-      // History stays empty when the daemon is unreachable; the conversation
-      // list itself comes from vault-synced metadata and still renders.
+      // A resolved promise would permanently cache an empty history for this tab.
+      throw new HistoryLoadError('Could not load history from the Mac. Reconnect and retry or select the title again.');
     }
+    if (!Array.isArray(result?.messages) || result.messages.length === 0) {
+      throw new HistoryLoadError('No messages found on the Mac for this Vault and conversation. Check the pairing and retry.');
+    }
+    conversation.messages = result.messages;
+    if (result.usage) conversation.usage = result.usage;
+    if (result.providerState) conversation.providerState = result.providerState;
   }
 
   async deleteConversationSession(conversation: Conversation): Promise<void> {
@@ -283,6 +282,19 @@ let remoteProvidersRegistered = false;
 
 export function registerRemoteProviders(plugin: PocketCodexPlugin): void {
   if (remoteProvidersRegistered) return;
+
+  sharedClient.setReconnectedHook(() => {
+    for (const runtime of liveRuntimes) void runtime.reattach();
+    for (const view of plugin.getAllViews()) {
+      const manager = view.getTabManager();
+      const tab = manager?.getActiveTab();
+      if (manager && tab?.conversationId && tab.hydrationState === 'failed'
+        && !tab.state.isStreaming && !tab.state.isSwitchingConversation
+        && !tab.state.hasPendingConversationSave && tab.state.messages.length === 0) {
+        void manager.switchToTab(tab.id);
+      }
+    }
+  });
 
   // Registration runs before loadSettings(). The client is configured from
   // plugin-private data.json during load and whenever saveRemoteDaemonConfig runs.

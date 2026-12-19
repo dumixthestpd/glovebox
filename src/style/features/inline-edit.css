@@ -367,7 +367,7 @@ body.pocket-codex-mobile .pocket-codex-selection-review button {
   border-radius: var(--radius-m);
   white-space: normal;
   font: var(--font-ui-small) var(--font-interface);
-  max-height: min(56vh, var(--review-available, 56vh));
+  max-height: min(77vh, var(--review-available, 56vh));
   overflow: auto;
 }
 
@@ -427,9 +427,14 @@ body.pocket-codex-mobile .pocket-codex-selection-review button {
 }
 
 .pocket-codex-inline-review textarea {
-  flex: 0 1 auto;
-  height: 6em;
-  min-height: 3em;
+  /* Reserve space for both toolbars and a few lines of diff above the keyboard. */
+  flex: none;
+  box-sizing: border-box;
+  height: clamp(4.5em, calc(var(--review-available, 56vh) - 10em), min(32vh, 18em));
+  min-height: 0;
+  line-height: 1.4;
+  padding: var(--size-4-2) var(--size-4-3);
+  overflow-y: auto;
   font-size: var(--font-ui-medium);
   border-radius: 0;
   background: var(--background-primary);
@@ -530,9 +535,5 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
 @media (max-height: 520px) {
   .pocket-codex-inline-review {
     max-height: min(64vh, var(--review-available, 64vh));
-  }
-
-  .pocket-codex-inline-review textarea {
-    height: 3.5em;
   }
 }

@@ -76,6 +76,7 @@ interface RuntimeHost {
   ownerSocket: WebSocket | null;
   lastSeen: number;
   queryRunning: boolean;
+  activeQueryGrant?: string;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
   lastDeviceTurn?: string;
@@ -489,12 +490,15 @@ export class PocketCodexServer {
       host.deviceEditing = true;
       const { codexHome } = scope;
       runtime.setMobileVaultHandler(async request => {
-        const args = request as { action: string; filename?: unknown; path?: string; revision?: string; preset?: unknown };
+        const args = request as { action: string; filename?: unknown; path?: string; revision?: string; preset?: unknown; folder?: string };
+        if (params.fileManagement !== true && (['move', 'trash'].includes(args.action) || args.folder !== undefined)) {
+          return { ok: false, error: 'Update the device plugin and open a new chat to organize files.' };
+        }
         const owner = host.ownerSocket;
         if (!owner || !host.queryRunning) return null;
         const deviceCall = async (payload: unknown) => {
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
-          const review = ['replace', 'edit_file', 'deliver', 'install_mcp'].includes(args.action);
+          const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash'].includes(args.action);
           if (review || args.action === 'read') {
             const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
@@ -528,12 +532,13 @@ export class PocketCodexServer {
           const payload = await prepareDelivery(workspace, args.filename);
           if (host.ownerSocket !== owner || !host.queryRunning) return null;
           return deviceCall({
-            ...payload, action: args.action, path: args.path, revision: args.revision,
+            ...payload, action: args.action, path: args.path, revision: args.revision, folder: args.folder,
           });
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : 'File unavailable' };
         }
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
+        fileManagement: params.fileManagement === true,
         takeFullAccess: threadId => {
           if (host.grant) {
             if (!host.queryRunning || !host.ownerSocket || this.hosts.get(host.runtimeId) !== host) {
@@ -589,9 +594,14 @@ export class PocketCodexServer {
   private async rpcRuntimeCall(params: RuntimeCallParams): Promise<unknown> {
     const host = this.requireHost(params.runtimeId);
     const method = params.method;
+    if (method === 'steer') {
+      if (!host.queryRunning || !host.ownerSocket) return false;
+      // The owning socket can update only the turn already authorized by runtime.query.
+      host.grant?.assertTurn(host.activeQueryGrant, host.runtime.getSessionId());
+    }
     if (host.grant) {
       if (method === 'syncConversationState' && (params.args?.[0] as WireConversationState | null)?.sessionId === host.runtime.getSessionId()) return null;
-      if (!['ensureReady','isReady','setResumeCheckpoint'].includes(method)) throw new Error('Lock this chat before changing the runtime.');
+      if (!['ensureReady','isReady','setResumeCheckpoint','steer'].includes(method)) throw new Error('Lock this chat before changing the runtime.');
     }
     if (!PROXIED_RUNTIME_METHODS.has(method) && method !== 'syncConversationState') {
       throw new Error(`Runtime method not allowed: ${method}`);
@@ -671,6 +681,7 @@ export class PocketCodexServer {
     }
 
     host.queryRunning = true;
+    host.activeQueryGrant = params.sessionGrant;
     host.buffer = [];
     host.seq = 0;
 
@@ -694,6 +705,7 @@ export class PocketCodexServer {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });
       } finally {
         host.queryRunning = false;
+        host.activeQueryGrant = undefined;
         if (host.elevated) this.stopFullAccess(host);
         const staged = [...host.stagedFiles];
         host.stagedFiles.clear();

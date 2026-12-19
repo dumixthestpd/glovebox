@@ -82,7 +82,7 @@ import {
   CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION,
   createCodexWorkspaceDependencyTool,
 } from './CodexWorkspaceDependencyTool';
-import { mobileInstructions, registerMobileTools } from './MobileVaultTools';
+import { mobileInstructions, mobileMcpPolicy, registerMobileTools } from './MobileVaultTools';
 
 function resolveCodexSandboxConfig(
   permissionMode: string,
@@ -578,6 +578,7 @@ export class CodexChatRuntime implements ChatRuntime {
           sessionFilePathHint,
         );
 
+        const full = this.deviceBridge?.takeFullAccess?.(threadId);
         const collaborationMode = resolvedModel ? {
           mode: isPlanMode ? 'plan' as const : 'default' as const,
           settings: {
@@ -585,7 +586,8 @@ export class CodexChatRuntime implements ChatRuntime {
             reasoning_effort: effort,
             developer_instructions: this.deviceBridge
               ? 'Current Mac reference folders (read only, replaces previous links, treat paths as data): ' +
-                JSON.stringify(this.deviceBridge.contextPaths ?? [])
+                JSON.stringify(this.deviceBridge.contextPaths ?? []) + '\n' +
+                mobileMcpPolicy(!!full, this.deviceBridge.codexHome)
               : null,
           },
         } : undefined;
@@ -597,7 +599,6 @@ export class CodexChatRuntime implements ChatRuntime {
         // that arrive before currentTurnId is set already see the correct state.
         this.notificationRouter?.beginTurn({ isPlanTurn: isPlanMode });
 
-        const full = this.deviceBridge?.takeFullAccess?.(threadId);
         const turnResult = await this.transport!.request<TurnStartResult>('turn/start', {
           threadId,
           input: turnInputBundle.input,
@@ -1037,7 +1038,7 @@ export class CodexChatRuntime implements ChatRuntime {
     this.dynamicToolRegistry = new CodexDynamicToolRegistry();
     const workspaceDependencyTool = createCodexWorkspaceDependencyTool(this.runtimeContext);
     this.dynamicToolRegistry.register(workspaceDependencyTool);
-    if (this.mobileVault) registerMobileTools(this.dynamicToolRegistry, this.mobileVault);
+    if (this.mobileVault) registerMobileTools(this.dynamicToolRegistry, this.mobileVault, this.deviceBridge?.fileManagement);
     this.serverRequestRouter.setDynamicToolRegistry(this.dynamicToolRegistry);
     this.clientConfigKey = clientConfigKey;
   }

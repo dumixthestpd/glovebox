@@ -4,10 +4,11 @@ import { StartupProfiler } from '../../../core/performance/StartupProfiler';
 import { ProviderRegistry } from '../../../core/providers/ProviderRegistry';
 import { ProviderSettingsCoordinator } from '../../../core/providers/ProviderSettingsCoordinator';
 import { ProviderWorkspaceRegistry } from '../../../core/providers/ProviderWorkspaceRegistry';
-import type {
-  ProviderId,
-  ProviderTabWarmupContext,
-  ProviderTabWarmupMode,
+import {
+  HistoryLoadError,
+  type ProviderId,
+  type ProviderTabWarmupContext,
+  type ProviderTabWarmupMode,
 } from '../../../core/providers/types';
 import type { ChatRuntime } from '../../../core/runtime/ChatRuntime';
 import type { Conversation, SlashCommand } from '../../../core/types';
@@ -599,19 +600,17 @@ export class TabManager implements TabManagerInterface {
       return;
     }
 
-    // Open in current tab or new tab
-    if (preferNewTab && this.canCreateTab()) {
-      await this.createTab(conversationId, undefined, { activate });
-    } else {
-      // Open in current tab
-      // Note: Don't set tab.conversationId here - the onConversationIdChanged callback
-      // will sync it after successful switch. Setting it before switchTo() would cause
-      // incorrect tab metadata if switchTo() returns early (streaming/switching/creating).
-      const activeTab = this.getActiveTab();
-      if (activeTab) {
-        await activeTab.controllers.conversationController?.switchTo(conversationId);
+    const activeTab = this.getActiveTab();
+    const state = activeTab?.state;
+    // switchTo cannot replace a conversation during a turn or a pending load.
+    const busy = state?.isStreaming || state?.isSwitchingConversation || state?.isCreatingConversation;
+    if (busy || (preferNewTab && this.canCreateTab()) || !activeTab) {
+      if (!await this.createTab(conversationId, undefined, { activate })) {
+        throw new HistoryLoadError('Close a tab before opening another conversation.');
       }
+      return;
     }
+    await activeTab.controllers.conversationController?.switchTo(conversationId);
   }
 
   /**

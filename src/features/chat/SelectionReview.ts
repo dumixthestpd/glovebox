@@ -252,7 +252,7 @@ export function renderReviewFields(
 export function renderReviewActions(contentEl: HTMLElement) {
   const feedback = contentEl.createEl('textarea');
   feedback.placeholder = 'What should change? Add a citation or instructions here.';
-  feedback.rows = 2;
+  feedback.rows = 5;
   const actions = contentEl.createDiv({ cls: 'modal-button-container' });
   return { feedback, actions };
 }

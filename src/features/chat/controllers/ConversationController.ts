@@ -1,6 +1,6 @@
 import { Menu, Notice, setIcon } from 'obsidian';
 
-import type { TitleGenerationService } from '../../../core/providers/types';
+import { HistoryLoadError, type TitleGenerationService } from '../../../core/providers/types';
 import type { ChatRuntime } from '../../../core/runtime/ChatRuntime';
 import type { ChatRewindMode } from '../../../core/runtime/types';
 import type { Conversation } from '../../../core/types';
@@ -743,7 +743,7 @@ export class ConversationController {
       renameBtn.setAttribute('aria-label', 'Rename');
       renameBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.showRenameInput(item, conv.id, conv.title);
+        this.showRenameInput(item, conv.id, conv.title, options.onRerender);
       });
 
       const deleteBtn = actions.createEl('button', { cls: 'pocket-codex-action-btn pocket-codex-delete-btn' });
@@ -849,8 +849,8 @@ export class ConversationController {
   ): Promise<void> {
     try {
       await action();
-    } catch {
-      new Notice(errorMessage);
+    } catch (error) {
+      new Notice(error instanceof HistoryLoadError ? error.message : errorMessage);
     }
   }
 
@@ -899,7 +899,7 @@ export class ConversationController {
     menu.addItem((menuItem) => menuItem
       .setTitle('Rename')
       .onClick(() => {
-        this.showRenameInput(item, conversationId, title);
+        this.showRenameInput(item, conversationId, title, options.onRerender);
       }));
     menu.addItem((menuItem) => menuItem
       .setTitle('Delete')
@@ -929,41 +929,71 @@ export class ConversationController {
   }
 
   /** Shows inline rename input for a conversation. */
-  private showRenameInput(item: HTMLElement, convId: string, currentTitle: string): void {
-    const titleEl = item.querySelector('.pocket-codex-history-item-title') as HTMLElement;
-    if (!titleEl) return;
+  private readonly pendingRenames = new Set<string>();
+
+  private showRenameInput(item: HTMLElement, convId: string, currentTitle: string, rerender: () => void): void {
+    const titleEl = item.querySelector<HTMLElement>('.pocket-codex-history-item-title');
+    if (!titleEl || this.pendingRenames.has(convId)) return;
 
     const input = item.createEl('input', {
       cls: 'pocket-codex-rename-input',
-      attr: { type: 'text', value: currentTitle },
+      attr: {
+        type: 'text', value: currentTitle, enterkeyhint: 'done', 'aria-label': 'Conversation title',
+        autocorrect: 'off', autocomplete: 'off', spellcheck: 'false',
+      },
     });
-
+    const menu = item.closest('.pocket-codex-history-menu');
+    const done = item.createEl('button', { text: 'Done', cls: 'mod-cta' });
     titleEl.replaceWith(input);
-    input.focus();
-    input.select();
+    item.classList.add('is-renaming');
+    menu?.classList.add('is-renaming');
 
-    const finishRename = async () => {
-      try {
-        const newTitle = input.value.trim() || currentTitle;
-        await this.deps.plugin.renameConversation(convId, newTitle);
-        this.updateHistoryDropdown();
-      } catch {
-        new Notice('Failed to rename conversation');
-      }
+    let finished = false;
+    const finish = (cancel = false) => {
+      if (finished) return;
+      finished = true;
+      const next = cancel ? currentTitle : input.value.trim() || currentTitle;
+      titleEl.textContent = titleEl.title = next;
+      input.replaceWith(titleEl);
+      done.remove();
+      item.classList.remove('is-renaming');
+      menu?.classList.remove('is-renaming');
+      if (next === currentTitle) return;
+      this.pendingRenames.add(convId);
+
+      runConversationAction(async () => {
+        try {
+          await this.deps.plugin.renameConversation(convId, next);
+        } catch (error) {
+          titleEl.textContent = titleEl.title = currentTitle;
+          throw error;
+        } finally {
+          this.pendingRenames.delete(convId);
+        }
+        if (item.isConnected && !item.parentElement?.querySelector('.pocket-codex-rename-input')) rerender();
+      }, 'Failed to rename conversation');
     };
 
-    input.addEventListener('blur', () => {
-      runConversationAction(finishRename, 'Failed to rename conversation');
+    done.addEventListener('pointerdown', (event) => event.preventDefault());
+    done.addEventListener('click', (event) => {
+      event.stopPropagation();
+      finish();
     });
-    input.addEventListener('keydown', (e) => {
-      // Check !e.isComposing for IME support (Chinese, Japanese, Korean, etc.)
-      if (e.key === 'Enter' && !e.isComposing) {
-        input.blur();
-      } else if (e.key === 'Escape' && !e.isComposing) {
-        input.value = currentTitle;
-        input.blur();
-      }
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('blur', () => finish());
+    // Android can consume Escape keydown while hiding the keyboard.
+    input.addEventListener('keyup', (event) => {
+      if (event.key === 'Escape' && !event.isComposing) finish(true);
     });
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      finish(event.key === 'Escape');
+    });
+    input.focus();
+    input.select();
   }
 
   // ============================================

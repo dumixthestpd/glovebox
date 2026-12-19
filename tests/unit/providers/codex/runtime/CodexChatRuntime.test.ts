@@ -2171,11 +2171,38 @@ describe('CodexChatRuntime', () => {
     expect(instructions).not.toContain("working directory is the user's vault root");
     expect(instructions).toContain('mobile_replace opens the review');
     expect(instructions).toContain('Do not ask for approval in chat');
+    expect(instructions).not.toContain('Never attempt to install tools through the shell');
+    expect(instructions).toContain('Default to presets only');
+    expect(findCall('turn/start')[1].collaborationMode.settings.developer_instructions)
+      .toContain('Only approved MCP presets');
     expect(mockResolveLaunchSpec.mock.results.at(-1)?.value.env.CODEX_HOME).toBe('/runtime/device');
     expect(findCall('thread/start')[1]).toMatchObject({ cwd: '/scratch/device', permissions: 'glovebox' });
     expect(findCall('thread/start')[1]).not.toHaveProperty('sandbox');
     expect(findCall('turn/start')[1]).toMatchObject({ cwd: '/scratch/device', permissions: 'glovebox' });
     expect(findCall('turn/start')[1]).not.toHaveProperty('sandboxPolicy');
+  });
+
+  it.each([true, false])('only offers reviewed file operations to capable devices: %s', async fileManagement => {
+    runtime.setMobileVaultHandler(async () => null, { workspace: '/scratch', attach: jest.fn(), fileManagement });
+    await collectChunks(runtime.query(createTurn('organize')));
+    const tools = findCall('thread/start')[1].dynamicTools as { name: string }[];
+    for (const name of ['mobile_move', 'mobile_trash']) {
+      expect(tools.some(tool => tool.name === name)).toBe(fileManagement);
+    }
+  });
+
+  it('scopes confirmed native MCP registration to a full-access project turn', async () => {
+    runtime.setMobileVaultHandler(async () => null, {
+      workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn(), takeFullAccess: () => true,
+    });
+    await collectChunks(runtime.query(createTurn('configure an MCP')));
+    const params = findCall('turn/start')[1];
+    expect(params.sandboxPolicy).toEqual({ type: 'dangerFullAccess' });
+    const policy = params.collaborationMode.settings.developer_instructions;
+    expect(policy).toContain('codex mcp add');
+    expect(policy).toContain('explicit confirmation');
+    expect(policy).toContain('/runtime/device');
+    expect(policy).toContain('Never use the global configuration');
   });
 
   describe('steer', () => {

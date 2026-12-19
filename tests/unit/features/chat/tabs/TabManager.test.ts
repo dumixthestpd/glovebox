@@ -967,6 +967,26 @@ describe('TabManager - Conversation Management', () => {
       expect(switchSpy).toHaveBeenCalledWith('tab-with-conv');
     });
 
+    it.each(['isStreaming', 'isSwitchingConversation', 'isCreatingConversation'] as const)(
+      'opens history in another tab while the current tab is %s', async (busy) => {
+        const current = manager.getActiveTab()!;
+        current.state[busy] = true;
+        plugin.getCachedConversation.mockReturnValue({ id: 'conv-next' });
+        await manager.openConversation('conv-next');
+        expect(manager.getTabCount()).toBe(2);
+        expect(manager.getActiveTabId()).not.toBe(current.id);
+        expect(current.state[busy]).toBe(true);
+      },
+    );
+
+    it('keeps the active turn when history cannot open another tab', async () => {
+      const current = manager.getActiveTab()!;
+      current.state.isStreaming = true;
+      jest.spyOn(manager, 'createTab').mockResolvedValue(null);
+      await expect(manager.openConversation('next')).rejects.toThrow(/tab/i);
+      expect(manager.getActiveTabId()).toBe(current.id);
+    });
+
     it('should create new tab when preferNewTab is true', async () => {
       plugin.getConversationById.mockResolvedValue({ id: 'conv-new' });
       plugin.getCachedConversation.mockReturnValue({ id: 'conv-new' });

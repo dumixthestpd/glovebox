@@ -1,9 +1,10 @@
 import type { CodexDynamicToolRegistry } from './CodexDynamicToolRegistry';
 
 export const mobileInstructions = [
-  'For explicit MCP installation requests only, use mobile_install_mcp with a supported preset. The device obtains confirmation. Never attempt to install tools through the shell.',
+  'For explicit MCP installation requests, use mobile_install_mcp for supported presets. It obtains device confirmation. Default to presets only unless the current turn explicitly allows native Codex registration. Never bypass a declined or uncertain installation.',
   'The user edits their live mobile Obsidian vault. The execution workspace is separate. Use it for code and computations only. Never write notes there or fall back to a synced copy.',
   'Use mobile_find and mobile_read for Vault files. If read returns text use mobile_replace. If read returns a filename edit that temporary workspace copy and call mobile_edit_file with the original Vault path and revision. Use mobile_deliver only to create new files.',
+  'For requested file organization, work one file at a time. Use mobile_move or mobile_trash after a fresh mobile_read of the source. For duplicates always supply keep so the device checks both copies. If they differ, preserve both. Never simulate deletion with an empty edit. If the required tool is absent, explain that the device plugin and Mac host must both support it and a new chat may be needed.',
   'Handle Vault operations yourself. Subagents and shell commands cannot access the live Vault. For “this note” or an omitted path, call mobile_read with no path to read the active note.',
   'For an edit request, submit the actual proposed change in this turn. mobile_replace opens the review on the device and waits for the decision. Do not ask for approval in chat or stop after drafting. The same review applies to mobile_edit_file and mobile_deliver.',
   'For a request to show editing capabilities, choose a small relevant edit that preserves the original content. Accept saves immediately. On revision feedback keep working in this turn.',
@@ -12,7 +13,19 @@ export const mobileInstructions = [
   'Stop on rejection or failure. Only report a saved edit when status is applied. Never repeat an uncertain write.',
 ].join(' ');
 
-export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (request: unknown) => Promise<unknown>): void {
+export function mobileMcpPolicy(full: boolean, codexHome?: string): string {
+  if (!full || !codexHome) {
+    return 'Only approved MCP presets via mobile_install_mcp are available for installation this turn. For other servers, ask the user to unlock Full. Do not install via shell.';
+  }
+  return [
+    'Full is active for this turn. For an explicitly requested custom MCP or direct Codex setup, use the native Codex CLI.',
+    'Before any download or registration, show the exact verified HTTPS endpoint or pinned package, permissions and project scope. Wait for explicit confirmation from the user in chat for that plan. Unlocking Full alone is not confirmation.',
+    'Use codex mcp add and verify with codex mcp get, with CODEX_HOME set only to this project directory: ' + JSON.stringify(codexHome) + '. Never use the global configuration or overwrite an existing entry.',
+    'Never request or display secrets in chat. Report registration, sign-in and tested tool availability separately.',
+  ].join(' ');
+}
+
+export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (request: unknown) => Promise<unknown>, fileManagement = false): void {
   const add = (action: string, description: string, fields: string[], required: string[]) => {
     registry.register({
       includeInThreadStart: true,
@@ -29,7 +42,14 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
     });
   };
   add('install_mcp', 'Request a project MCP with device approval. Presets: zotero, sequential-thinking, openalex, pubchem, calculator. The last three send arguments to a third-party service. Use only public search terms or examples with hosted tools. Only for an explicit user request. Never retry a rejected or uncertain install.', ['preset'], ['preset']);
-  add('deliver', 'Propose creating a new file on the device. Save or copy the export to the workspace root first. Pass a simple filename, up to 8 MiB. Never auto-retry an uncertain transfer.', ['filename'], ['filename']);
+  const delivery = 'Propose a new file up to 8 MiB from the workspace root. Use a simple filename. Report the returned path. Never auto-retry an uncertain transfer.';
+  if (fileManagement) {
+    add('move', 'Propose a reviewed move or rename of the last mobile_read file. Use exact source path and revision and a free destination path in an existing visible Vault folder. Keep the extension. No overwrite.', ['path', 'revision', 'destination'], ['path', 'revision', 'destination']);
+    add('trash', 'Only on explicit user request. Move the last mobile_read file to Vault trash after review. For duplicates pass keep with the exact other file path for byte comparison. Never retry rejection or uncertainty.', ['path', 'revision', 'keep'], ['path', 'revision']);
+    add('deliver', delivery + ' Supply folder for a specific existing Vault directory, otherwise the device attachment settings apply.', ['filename', 'folder'], ['filename']);
+  } else {
+    add('deliver', delivery, ['filename'], ['filename']);
+  }
   add('find', 'Find visible device Vault file paths by optional path substring and return the active path.', ['query'], []);
   add('read', 'Read a visible Vault file and revision. Returns text or a working filename for binary and long files up to 8 MiB. The copy expires at turn end. Omit path for active note.', ['path'], []);
   const edit = ['path', 'revision', 'filename'];

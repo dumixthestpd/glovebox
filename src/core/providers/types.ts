@@ -460,6 +460,9 @@ export interface ProviderWorkspaceRegistration<
   initialize(context: ProviderWorkspaceInitContext): Promise<TServices>;
 }
 
+/** A history error with a message safe to show in a tab or history picker. */
+export class HistoryLoadError extends Error {}
+
 export interface ProviderConversationHistoryService {
   /**
    * Reports whether the provider-native session needed to resume a persisted

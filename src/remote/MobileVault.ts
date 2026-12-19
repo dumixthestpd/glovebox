@@ -11,6 +11,7 @@ type Snapshot = { file: TFile; path: string; revision: string } & ({ text: strin
 
 type Review = {
   inline?: InlineReview;
+  operation?: 'move' | 'trash';
   target: string;
   generation: number;
   next: string;
@@ -58,7 +59,7 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private review({ inline, target, generation, next, render, apply }: Review): Promise<unknown> {
+  private review({ inline, operation, target, generation, next, render, apply }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     return new Promise(resolve => {
       const modal = inline ?? new Modal(this.app);
@@ -75,15 +76,21 @@ export class MobileVault {
           resolve({ ok: true, status, saved: false, path: target, feedback, nextAction: next });
           return;
         }
-        if (status === 'applied') new Notice(`Saved on this device · ${target}`);
+        if (status === 'applied') {
+          const label = operation === 'trash' ? 'Moved to Vault trash' : operation === 'move' ? 'Moved' : 'Saved on this device';
+          new Notice(`${label} · ${target}`);
+        }
         if (status === 'changed') new Notice('File changed or unavailable. Read it again before editing.');
-        if (status === 'save_unconfirmed') new Notice(`Save unconfirmed. Check ${target} before retrying.`, 10000);
+        if (status === 'save_unconfirmed') new Notice(operation === 'trash'
+          ? `Removal unconfirmed. Check the original, any retained copy and .trash before retrying · ${target}`
+          : `Save unconfirmed. Check ${target} before retrying.`, 10000);
         resolve({ ok: status === 'applied', status, path: target });
       };
       const timer = window.setTimeout(() => { if (!applying) modal.close(); }, 240000);
       modal.onClose = () => { if (!applying) finish(feedback ? 'revise' : 'rejected'); };
       modal.onOpen = () => {
-        modal.setTitle('Review edit');
+        const accept = operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        modal.setTitle(operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: 'Reject' }).onclick = () => modal.close();
         const request = actions.createEl('button', { text: 'Request changes' });
@@ -93,7 +100,7 @@ export class MobileVault {
           feedback = comment.value.trim();
           modal.close();
         };
-        actions.createEl('button', { text: 'Accept', cls: 'mod-cta' }).onclick = async () => {
+        actions.createEl('button', { text: accept, cls: operation === 'trash' ? 'mod-warning' : 'mod-cta' }).onclick = async () => {
           if (applying || finished || generation !== this.generation) return;
           applying = true;
           if (input) input.disabled = true;
@@ -127,7 +134,13 @@ export class MobileVault {
         !('bytes' in prior) || prior.file.path !== path || vault.getFileByPath(prior.path) !== prior.file)) {
       throw new Error('Use mobile_read first. For text use mobile_replace.');
     }
-    const target = prior?.path ?? await fileManager.getAvailablePathForAttachment(filename, workspace.getActiveFile()?.path);
+    const folder = raw.folder;
+    if (folder !== undefined && (prior || typeof folder !== 'string' || !visible(folder) || !vault.getFolderByPath(folder))) {
+      throw new Error('Choose an existing visible Vault folder.');
+    }
+    const target = prior?.path ?? (folder ? folder + '/' + filename
+      : await fileManager.getAvailablePathForAttachment(filename, workspace.getActiveFile()?.path));
+    if (folder && vault.getAbstractFileByPath(target)) throw new Error('Destination already exists.');
     if (!visible(target) || extension(target) !== extension(filename)) throw new Error('Invalid destination or file type.');
     const previous = prior && 'bytes' in prior ? prior.bytes : undefined;
     const before = previous && await fingerprint(previous);
@@ -187,12 +200,101 @@ export class MobileVault {
       .find((view): view is MarkdownView => view instanceof MarkdownView && view.file === file && view.getMode() === 'source');
   }
 
+  private async organize(action: 'move' | 'trash', raw: Record<string, unknown>, generation: number) {
+    const { vault, fileManager } = this.app;
+    const { path, revision, destination, keep } = raw;
+    const prior = this.snapshot;
+    if (!prior || prior.path !== path || prior.revision !== revision) {
+      throw new Error('Use mobile_read on the exact source file immediately before this action.');
+    }
+    const source = prior.path;
+    const file = prior.file;
+    const moving = action === 'move';
+    const other = moving ? destination : keep;
+    if ((moving || other !== undefined) &&
+        (typeof other !== 'string' || !visible(other) || other === source || extension(other) !== extension(source))) {
+      throw new Error('Use a different visible Vault path with the same file extension.');
+    }
+    const target = typeof other === 'string' ? other : undefined;
+    const retained = !moving && target ? vault.getFileByPath(target) : null;
+    if (!moving && target && (!retained || retained === file || retained.path !== target)) {
+      throw new Error('The retained copy must be a different existing file.');
+    }
+    const checkDestination = () => {
+      if (!moving || !target) return;
+      const parent = target.slice(0, Math.max(0, target.lastIndexOf('/')));
+      if (vault.getAbstractFileByPath(target) || (parent && !vault.getFolderByPath(parent))) {
+        throw new Error('Choose a free path in an existing Vault folder. Nothing was overwritten.');
+      }
+    };
+    const expected = 'text' in prior ? new TextEncoder().encode(prior.text) : prior.bytes;
+    const verify = async () => {
+      checkDestination();
+      const files: [TFile, string][] = [[file, source]];
+      if (retained && target) files.push([retained, target]);
+      for (const [item, name] of files) {
+        if (item.path !== name || item.stat.size > maxDelivery || vault.getFileByPath(name) !== item ||
+            !sameBytes(await vault.readBinary(item), expected)) {
+          throw new Error('File changed or copies differ. Compare again before continuing.');
+        }
+      }
+      this.app.workspace.iterateAllLeaves(leaf => {
+        const view = leaf.view;
+        if (!('file' in view) || !files.some(([item]) => view.file === item)) return;
+        if (!(view instanceof MarkdownView) || (view.getMode() === 'source' &&
+            (!('text' in prior) || view.editor.getValue() !== prior.text.replace(/\r\n/g, '\n')))) {
+          throw new Error('Save and close open editors before organizing this file.');
+        }
+      });
+      if (files.some(([item, name]) => item.path !== name || vault.getFileByPath(name) !== item)) {
+        throw new Error('File moved. Review again.');
+      }
+      checkDestination();
+      if (generation !== this.generation) throw new Error('Cancelled');
+    };
+    await verify();
+    if (this.snapshot !== prior || this.modal) throw new Error('Read the file again.');
+    this.snapshot = undefined;
+    return this.review({
+      operation: action, generation, target: moving ? target! : source,
+      next: 'Read the source again and revise the proposal using the feedback.',
+      render: content => {
+        content.createEl('p', { text: 'Vault · ' + vault.getName() });
+        content.createEl('p', { text: (moving ? 'From · ' : 'Move to .trash · ') + source });
+        if (target) content.createEl('p', { text: (moving ? 'To · ' : 'Keep identical copy · ') + target });
+        content.createEl('p', { text: moving ? 'Obsidian may update links according to your settings.'
+          : 'Links to this path may break. Sync may remove this file on other devices.' });
+        return renderReviewActions(content);
+      },
+      apply: async (_, started) => {
+        await verify();
+        if (generation !== this.generation) throw new Error('Cancelled');
+        started();
+        if (moving) {
+          await fileManager.renameFile(file, target!);
+        } else {
+          // Always use the recoverable Vault trash shown in the review, even on devices set to permanent deletion.
+          // eslint-disable-next-line obsidianmd/prefer-file-manager-trash-file
+          await vault.trash(file, false);
+          if (retained && !sameBytes(await vault.readBinary(retained), expected)) throw new Error('Retained copy changed.');
+        }
+        if (vault.getAbstractFileByPath(source) ||
+            (target && vault.getFileByPath(target) !== (moving ? file : retained))) {
+          throw new Error('Operation unconfirmed.');
+        }
+      },
+    });
+  }
+
   async call(raw: unknown): Promise<unknown> {
     try {
       const generation = this.generation;
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
       const { vault, workspace } = this.app;
       if (this.modal) throw new Error('Finish the existing proposal first.');
+      if (action === 'move' || action === 'trash') {
+        return await this.organize(action, raw as Record<string, unknown>, generation);
+      }
       if (action === 'confirm_mcp') {
         const { summary } = raw as { summary?: unknown };
         if (typeof summary !== 'string' || !summary.trim()) return { confirmed: false };

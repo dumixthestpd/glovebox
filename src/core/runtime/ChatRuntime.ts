@@ -25,6 +25,7 @@ export interface HostWorkspace {
 }
 
 export interface DeviceBridge {
+  fileManagement?: boolean;
   takeFullAccess?: (threadId: string) => boolean;
   contextPaths?: string[];
   codexHome?: string;

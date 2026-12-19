@@ -1,6 +1,7 @@
 import { PocketCodexSettingsStorage } from '@/app/settings/PocketCodexSettingsStorage';
 import { ProviderRegistry } from '@/core/providers/ProviderRegistry';
 import type { VaultFileAdapter } from '@/core/storage/VaultFileAdapter';
+import type { Conversation } from '@/core/types';
 import { getRemoteClient, registerRemoteProviders } from '@/remote/registration';
 
 describe('remote provider registration settings storage', () => {
@@ -11,8 +12,55 @@ describe('remote provider registration settings storage', () => {
     delete: jest.fn(),
   } as unknown as jest.Mocked<VaultFileAdapter>;
 
+  const getAllViews = jest.fn((): unknown[] => []);
+  let reconnect: (() => void) | null = null;
   beforeAll(() => {
-    registerRemoteProviders({} as never);
+    const hook = jest.spyOn(getRemoteClient(), 'setReconnectedHook');
+    registerRemoteProviders({ app: { vault: { getName: () => 'Test' } }, getAllViews } as never);
+    reconnect = hook.mock.calls[0]?.[0] ?? null;
+    hook.mockRestore();
+  });
+
+  it('keeps a disconnected or empty remote transcript retryable and restores its messages', async () => {
+    const service = ProviderRegistry.getConversationHistoryService('codex');
+    const chat: Conversation = {
+      id: 'old', providerId: 'codex', title: 'Old', createdAt: 1, updatedAt: 1,
+      sessionId: 'existing', messages: [],
+    };
+    const rpc = jest.spyOn(getRemoteClient(), 'rpc')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ messages: [] })
+      .mockResolvedValueOnce({ messages: [{ role: 'user', content: 'Question' }] });
+    try {
+      const load = () => service.hydrateConversationHistory(chat, null);
+      await expect(load()).rejects.toThrow('Mac');
+      await expect(load()).rejects.toThrow('Vault');
+      expect(chat.messages).toHaveLength(0);
+      await load();
+      expect(chat.messages[0].content).toBe('Question');
+      await load();
+      expect(rpc).toHaveBeenCalledTimes(3);
+      expect(rpc).toHaveBeenCalledWith('history.hydrate', expect.objectContaining({ vaultName: 'Test' }));
+    } finally { rpc.mockRestore(); }
+  });
+
+  it('retries only a failed empty active chat on reconnect', () => {
+    const switchToTab = jest.fn().mockResolvedValue(undefined);
+    const tab = { id: 'tab', conversationId: 'old', hydrationState: 'failed',
+      state: { messages: [] as unknown[], isStreaming: false } };
+    getAllViews.mockReturnValue([{ getTabManager: () => ({ getActiveTab: () => tab, switchToTab }) }]);
+    expect(reconnect).toBeDefined();
+    reconnect?.();
+    tab.state.isStreaming = true;
+    reconnect?.();
+    tab.state.isStreaming = false;
+    tab.state.messages.push({});
+    reconnect?.();
+    tab.state.messages = [];
+    tab.hydrationState = 'ready';
+    reconnect?.();
+    expect(switchToTab).toHaveBeenCalledTimes(1);
+    expect(switchToTab).toHaveBeenCalledWith('tab');
   });
 
   beforeEach(() => {

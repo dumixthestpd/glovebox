@@ -146,13 +146,13 @@ it.each(['disk changed', 'save failed', 'disk mismatch', 'verified'])('checks lo
 
 it.each(['Accept', 'Reject'])('requires review to deliver a PDF: %s', async decision => {
   const { Modal } = await import('obsidian');
-  const path = 'Figures/result 1.pdf';
+  const path = decision === 'Accept' ? 'Homework/result.pdf' : 'Figures/result 1.pdf';
   const bytes = Buffer.from('%PDF-1.7\n%%EOF');
   const createBinary = jest.fn(async () => ({ path }));
   const device = new MobileVault({
     workspace: { getActiveFile: () => null },
-    vault: { getAbstractFileByPath: () => null, createBinary, readBinary: async () => bytes },
-    fileManager: { getAvailablePathForAttachment: async () => path },
+    vault: { getAbstractFileByPath: () => null, getFolderByPath: () => ({}), createBinary, readBinary: async () => bytes },
+    fileManager: { getAvailablePathForAttachment: async () => 'Figures/result 1.pdf' },
   } as unknown as App);
   const buttons: Record<string, { onclick?: () => void }> = {};
   const open = jest.spyOn(Modal.prototype, 'open').mockImplementation(function (this: InstanceType<typeof Modal>) {
@@ -167,7 +167,9 @@ it.each(['Accept', 'Reject'])('requires review to deliver a PDF: %s', async deci
     buttons[decision].onclick!();
   });
   try {
-    const res = await device.call({ action: 'deliver', filename: 'result.pdf', base64: bytes.toString('base64') });
+    const res = await device.call({ action: 'deliver', filename: 'result.pdf', base64: bytes.toString('base64'),
+      folder: decision === 'Accept' ? 'Homework' : undefined });
+    expect(res).toMatchObject({ path });
     expect(res).toMatchObject({ ok: decision !== 'Reject', status: decision === 'Reject' ? 'rejected' : 'applied' });
     expect(createBinary).toHaveBeenCalledTimes(decision === 'Reject' ? 0 : 1);
   } finally {
@@ -256,4 +258,110 @@ it('maps closed CRLF notes to editor offsets and verifies disk before saving', a
   });
   await device.call({ action: 'replace', revision: read.revision, before: 'blue', after: 'green' });
   expect(disk).toBe('one\ngreen\nthree');
+});
+
+describe('reviewed Vault file operations', () => {
+  async function fixture() {
+    const { Modal } = await import('obsidian');
+    const file = { path: 'Course/L1.md', stat: { size: 4 } };
+    const copy = { path: 'Course/Notes/L1.md', stat: { size: 4 } };
+    const files = new Map([[file.path, file], [copy.path, copy]]);
+    const data = new Map([[file, 'same'], [copy, 'same']]);
+    const trash = jest.fn(async () => { files.delete(file.path); });
+    const renameFile = jest.fn(async (_file, dest: string) => {
+      files.delete(file.path);
+      file.path = dest;
+      files.set(dest, file);
+    });
+    const vault = {
+      getName: () => 'Test',
+      getFileByPath: (path: string) => files.get(path),
+      getAbstractFileByPath: (path: string) => files.get(path),
+      getFolderByPath: (path: string) => path === 'Course/Notes' ? {} : null,
+      read: async (f: typeof file) => data.get(f),
+      readBinary: async (f: typeof file) => Uint8Array.from(Buffer.from(data.get(f)!)).buffer,
+      trash,
+    };
+    const workspace = { getActiveFile: () => file, getLeavesOfType: () => [], iterateAllLeaves: jest.fn() };
+    const device = new MobileVault({ workspace,
+      vault, fileManager: { renameFile } } as unknown as App);
+    const { revision } = await device.call({ action: 'read', path: file.path }) as { revision: string };
+    const request = { action: 'trash', path: file.path, revision, keep: copy.path };
+    const buttons: Record<string, { onclick?: () => void }> = {};
+    const open = jest.spyOn(Modal.prototype, 'open').mockImplementation(function (this: InstanceType<typeof Modal>) {
+      Object.assign(this, { setTitle: jest.fn(), close: () => this.onClose(),
+        contentEl: {
+          createEl: () => ({}),
+          createDiv: () => ({
+            createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}),
+            querySelectorAll: () => [],
+          }),
+        } });
+      this.onOpen();
+    });
+    return { file, copy, data, files, device, request, trash, renameFile, open, buttons, workspace };
+  }
+
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each(['confirm', 'reject', 'changed', 'lost copy', 'different copy', 'cancel'])('moves only the reviewed duplicate to local trash: %s', async scenario => {
+    const { device, request, file, copy, data, files, buttons, trash } = await fixture();
+    const result = device.call(request);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(trash).not.toHaveBeenCalled();
+    expect(buttons['Move to trash']).toBeDefined();
+    if (scenario === 'changed') data.set(file, 'edited');
+    if (scenario === 'lost copy') files.delete(copy.path);
+    if (scenario === 'different copy') data.set(copy, 'edited');
+    if (scenario === 'cancel') device.cancel();
+    else buttons[scenario === 'reject' ? 'Reject' : 'Move to trash'].onclick!();
+    expect(await result).toMatchObject({ ok: scenario === 'confirm' });
+    expect(trash.mock.calls).toEqual(scenario === 'confirm' ? [[file, false]] : []);
+    expect(await device.call(request)).toMatchObject({ ok: false });
+  });
+
+  it('reports uncertainty if a sync changes the retained file while trash is running', async () => {
+    const { device, request, file, copy, data, files, buttons, trash } = await fixture();
+    trash.mockImplementationOnce(async () => { files.delete(file.path); data.set(copy, 'new'); });
+    const result = device.call(request);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    buttons['Move to trash'].onclick!();
+    expect(await result).toMatchObject({ ok: false, status: 'save_unconfirmed' });
+    expect(trash).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires untracked open editors to be closed first', async () => {
+    const { device, request, file, workspace, open } = await fixture();
+    workspace.iterateAllLeaves.mockImplementation(cb => cb({ view: { file } }));
+    const result = device.call(request);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    device.cancel();
+    expect(await result).toMatchObject({ ok: false });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('refuses unsafe, stale or ambiguous requests without opening review', async () => {
+    const { device, request, file, copy, data, trash, renameFile, open } = await fixture();
+    for (const input of [
+      { path: undefined }, { revision: 'old' }, { keep: file.path }, { keep: '.trash/a.md' },
+      ...[copy.path, '../unsafe.md', '.obsidian/test.md', 'Course/Notes/new.js', 'missing/file.md']
+        .map(destination => ({ action: 'move', destination })),
+    ]) expect(await device.call({ ...request, ...input })).toMatchObject({ ok: false });
+    data.set(copy, 'different');
+    expect(await device.call(request)).toMatchObject({ ok: false });
+    expect(open).not.toHaveBeenCalled();
+    expect(trash).not.toHaveBeenCalled();
+    expect(renameFile).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('moves via the Obsidian file manager, checking late collisions: %s', async collision => {
+    const { device, request, file, files, buttons, renameFile } = await fixture();
+    const destination = 'Course/Notes/renamed.md';
+    const result = device.call({ action: 'move', path: request.path, revision: request.revision, destination });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (collision) files.set(destination, { path: destination, stat: { size: 0 } });
+    buttons['Move file'].onclick!();
+    expect(await result).toMatchObject({ ok: !collision });
+    expect(renameFile.mock.calls).toEqual(collision ? [] : [[file, destination]]);
+  });
 });
