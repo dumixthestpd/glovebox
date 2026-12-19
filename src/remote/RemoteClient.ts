@@ -169,7 +169,7 @@ export class RemoteClient {
           this.handleDisconnect();
         }
         reject(new Error(`Remote call ${method} timed out`));
-      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : RPC_TIMEOUT_MS);
+      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 30_000 : RPC_TIMEOUT_MS);
 
       this.pendingRpcs.set(id, {
         resolve: (result) => {

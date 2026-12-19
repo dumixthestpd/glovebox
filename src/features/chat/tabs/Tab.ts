@@ -650,7 +650,7 @@ export function createTab(options: TabCreateOptions): TabData {
     const selection = WorkspaceSelection.forVault(plugin.app);
     dom.eventCleanups.push(mountWorkspaceButton(plugin.app, dom.inputContainerEl, selection,
       () => !state.isStreaming && !state.isCreatingConversation));
-    const voice = mountDictation(dom.inputContainerEl, dom.inputEl);
+    const voice = mountDictation(dom.inputContainerEl, dom.inputEl, plugin.app);
     cancelDictation = voice.cancel;
     dom.eventCleanups.push(voice.dispose);
 

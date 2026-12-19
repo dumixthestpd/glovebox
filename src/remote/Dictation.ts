@@ -1,14 +1,19 @@
-import { Notice, setIcon } from 'obsidian';
+import { type App, Notice, setIcon } from 'obsidian';
 
 import { getRemoteClient } from './registration';
 import { insertTranscript, transcriptPosition } from './transcript';
+import { type Clip, clipStore, showClips } from './VoiceClips';
+import { audioParts, recognizeParts } from './voiceParts';
 
-async function pcm(clip: Blob): Promise<string> {
+async function decode(clip: Blob) {
   if (!clip.size || clip.size > 16 * 1024 * 1024) throw new Error('Choose a short recording under 16 MB.');
   const decoder = new OfflineAudioContext(1, 1, 16000);
   const audio = await decoder.decodeAudioData(await clip.arrayBuffer());
   if (audio.duration > 120) throw new Error('Choose up to two minutes of speech.');
-  const samples = audio.getChannelData(0);
+  return audioParts(audio.getChannelData(0));
+}
+
+function pcm(samples:Float32Array) {
   const bytes = new Uint8Array(samples.length * 2);
   const data = new DataView(bytes.buffer);
   for (let i = 0; i < samples.length; ++i) {
@@ -21,7 +26,7 @@ async function pcm(clip: Blob): Promise<string> {
 
 let active: (() => void) | undefined;
 
-export function mountDictation(container: HTMLElement, input: HTMLTextAreaElement) {
+export function mountDictation(container: HTMLElement, input: HTMLTextAreaElement, app: App) {
   const workspace = container.querySelector('button.pocket-codex-host-choice');
   if (!workspace) return { cancel: () => {}, dispose: () => {} };
   const row = container.createDiv({ cls: 'glovebox-voice-row' });
@@ -29,6 +34,8 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   row.appendChild(workspace);
   const button = row.createEl('button', { attr: {type:'button'} });
   const cancel = row.createEl('button', { text: 'Cancel',attr:{type:'button'} });
+  const clips = row.createEl('button',{text:'Clips',attr:{type:'button'}});
+  const store = clipStore(app);
   const picker = row.createEl('input', {attr:{type:'file',accept:'audio/*'}});
   picker.hidden = true;
   let stream: MediaStream | undefined;
@@ -53,32 +60,75 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
     button.setAttribute('aria-label',useFile ? 'Choose audio to transcribe on Mac' : 'Dictate on Mac');
   }
   idle();
-  cancel.onclick = idle;
-  const run = async (clip: Blob, id: number) => {
+  cancel.onclick = () => {
+    if (recorder?.state === 'recording') recorder.stop();
+    idle();
+    new Notice('Stopped. Check Clips for saved audio.');
+  };
+  let fallback:Clip|undefined;
+  const run = async (clip: Clip, id: number) => {
     if (id !== generation) return;
     button.disabled = true;
     button.setText('Transcribing…');
+    const check = () => {
+      if (id !== generation || !input.isConnected) throw new Error('Draft changed.');
+    };
     try {
-      const data = await pcm(clip);
-      if (id !== generation) return;
-      const result = await getRemoteClient().rpc<{text:string}>('voice.transcribe',{ data });
-      if (id !== generation || !input.isConnected) return;
-      if (!result.text) { new Notice('No speech detected.'); return; }
-      insertTranscript(input, result.text, position);
-      // Never move focus away from a password field or another editor.
+      const parts = await decode(new Blob([clip.bytes],{type:clip.type}));
+      check();
+      const text = await recognizeParts(parts,clip.parts,async (part,index)=>{
+        check();
+        button.setText('Transcribing ' + (index+1) + '/' + parts.length);
+        const result = await getRemoteClient().rpc<{text:string}>('voice.transcribe',{data:pcm(part)});
+        check();
+        return result.text;
+      },async()=>{ await store.put(clip); });
+      check();
+      clip.completed = Date.now();
+      await store.put(clip);
+      check();
+      insertTranscript(input,text,position);
     } catch (e) {
-      if (id === generation) new Notice('Dictation failed. ' + String(e));
+      if (id === generation) new Notice(String(e) + ' · Open Clips to play or retry.',10000);
     } finally {
       if (id === generation) idle();
     }
   };
+  const save = async (blob:Blob,id:number,created:number,key:string) => {
+    if (!blob.size) { if (id === generation) { idle(); new Notice('Microphone returned no audio.'); } return; }
+    const clip:Clip = {id:key,created,bytes:await blob.arrayBuffer(),type:blob.type,parts:[]};
+    try {
+      await store.put(clip);
+      fallback = undefined;
+      if (id === generation) await run(clip,id);
+    } catch {
+      fallback = clip;
+      if (id === generation) idle();
+      new Notice('Device storage failed. Tap Clips to retry saving before closing this chat.',12000);
+    }
+  };
+  clips.onclick = async () => {
+    if (active) { new Notice('Stop the current dictation first.'); return; }
+    if (fallback) {
+      try { await store.put(fallback); fallback = undefined; }
+      catch { new Notice('Free device storage and tap Clips again.'); return; }
+    }
+    showClips(app,store,clip=>{
+      position = transcriptPosition(input);
+      active = idle;
+      cancel.hidden = false;
+      void run(clip,generation);
+    },()=>!!active || !input.isConnected);
+  };
+  void store.list().catch(()=>new Notice('Voice storage unavailable on this device.'));
   picker.onchange = () => {
     const file = picker.files?.[0];
     picker.value = '';
     if (!file || active) return;
     active = idle;
     cancel.hidden = false;
-    void run(file,generation);
+    if (file.size > 16*1024*1024) { idle(); new Notice('Choose audio under 16 MB.'); return; }
+    void save(file,generation,Date.now(),crypto.randomUUID());
   };
   const stop = () => {
     if (recorder?.state !== 'recording') return;
@@ -89,6 +139,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   };
   button.onclick = async () => {
     if (recorder?.state === 'recording') { stop(); return; }
+    if (fallback) { new Notice('Tap Clips to save your previous recording first.'); return; }
     if (active) { new Notice('Finish the other recording first.'); return; }
     position = transcriptPosition(input);
     if (useFile) { picker.click(); return; }
@@ -103,21 +154,33 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       stream = media;
       const chunks: Blob[] = [];
       const recording = recorder = new MediaRecorder(stream);
-      recording.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      const created = Date.now();
+      const key = crypto.randomUUID();
+      let writes = Promise.resolve();
+      recording.ondataavailable = event => {
+        if (!event.data.size) return;
+        chunks.push(event.data);
+        if (recording.state === 'inactive') return;
+        const snapshot = new Blob(chunks,{type:recording.mimeType});
+        writes = writes.then(async()=>{
+          await store.put({id:key,created,bytes:await snapshot.arrayBuffer(),type:snapshot.type,parts:[]});
+        }).catch(()=>{ new Notice('Recording checkpoint failed. Keep this chat open.'); });
+      };
       recording.onerror = () => { if (id === generation) { idle(); new Notice('Recording interrupted.'); } };
       recording.onstop = () => {
-        if (id !== generation) return;
-        window.clearInterval(interval);
-        stream?.getTracks().forEach(track => track.stop());
-        void run(new Blob(chunks, { type: recording.mimeType }), id);
+        if (id === generation) {
+          window.clearInterval(interval);
+          media.getTracks().forEach(track => track.stop());
+        }
+        void writes.then(()=>save(new Blob(chunks,{type:recording.mimeType}),id,created,key));
       };
-      recording.start();
+      recording.start(4000);
       button.disabled = false;
       button.addClass('is-recording');
       button.setAttribute('aria-label','Stop and transcribe');
       const started = Date.now();
       const tick = () => {
-        if (input.ownerDocument.hidden || !button.offsetWidth) { idle(); return; }
+        if (input.ownerDocument.hidden || !button.offsetWidth) { stop(); return; }
         const seconds = Math.floor((Date.now() - started) / 1000);
         if (seconds >= 115) { stop(); return; }
         button.setText('Stop ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'));
@@ -138,11 +201,12 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
     else if (!recorder && button.textContent === 'Starting…') idle();
   };
   input.ownerDocument.addEventListener('glovebox-before-authorization', beforeAccess);
-  const onHidden = () => { if (input.ownerDocument.hidden && stream) idle(); };
+  const onHidden = () => { if (input.ownerDocument.hidden && stream) stop(); };
   input.ownerDocument.addEventListener('visibilitychange', onHidden);
   return {
-    cancel: () => { if (active === idle) idle(); },
+    cancel: () => { if (active === idle) { stop(); idle(); } },
     dispose: () => {
+      stop();
       input.ownerDocument.removeEventListener('glovebox-before-authorization', beforeAccess);
       input.ownerDocument.removeEventListener('visibilitychange',onHidden);
       idle();

@@ -26,7 +26,7 @@ with contextlib.redirect_stdout(sys.stderr):
     from mlx_audio.stt import load
     mx.set_cache_limit(64 * 1024**2)
     model = load(str(model_dir))
-    result = model.generate(audio, chunk_duration=25, max_tokens=350)
+    result = model.generate(audio, chunk_duration=18, max_tokens=350, repetition_penalty=1.08)
 print(result.text.strip())
 `;
 
@@ -49,7 +49,9 @@ export async function transcribe(value: unknown) {
       child.stdout.on('data', chunk => { text += chunk; });
       child.stdin.on('error', () => { /* close reports the worker status */ });
       child.on('error', () => reject(new Error('Check the Mac dictation Python installation.')));
-      child.on('close', code => {
+      child.on('close', (code,signal) => {
+        if (code === 75) return reject(new Error('Mac model busy or paused by resource limits. Retry from Clips.'));
+        if (signal) return reject(new Error('Mac transcription interrupted or timed out. Retry from Clips.'));
         if (code !== 0) reject(new Error('Check the offline Qwen3-ASR model and Python environment on the Mac.'));
         else resolve({ text: text.trim() });
       });
