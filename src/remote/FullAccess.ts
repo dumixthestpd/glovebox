@@ -1,17 +1,20 @@
 import { client, ready } from '@serenity-kit/opaque';
 import { type App, Modal } from 'obsidian';
 
-import { type AccessAction, type AccessResult, describeAction, turnLimits } from './AccessActions';
+import { type AccessAction, type AccessResult, describeAction, type GrantInfo, turnLimits } from './AccessActions';
+import { timingControls } from './AccessTiming';
 import type { RemoteClient } from './RemoteClient';
+import { prepareForAuthorization } from './transcript';
 
 export function fullAccessPrompt(text: string): boolean {
   return text.startsWith('@full ');
 }
 
-type Approved = {id: string; remaining: number; turnMinutes?: number};
+type Approved = GrantInfo;
 
 export async function authorize(app: App, remote: RemoteClient, action: AccessAction): Promise<Approved> {
-  const status = await remote.rpc<{passkeys:boolean; backgroundTurn?:boolean}>('access.status', {});
+  prepareForAuthorization();
+  const status = await remote.rpc<{passkeys:boolean; backgroundTurn?:boolean; customTiming?:boolean}>('access.status', {});
   if (action.kind === 'register' && !status.passkeys) throw new Error('Set up private HTTPS on the Mac first.');
   const password = await new Promise<string | null>((resolve, reject) => {
     const modal = new Modal(app);
@@ -19,7 +22,9 @@ export async function authorize(app: App, remote: RemoteClient, action: AccessAc
     modal.titleEl.setText(action.kind === 'session' ? 'Unlock full access' :
       action.kind === 'folders' ? 'Approve a Mac folder' : 'Register a passkey');
     const details = modal.contentEl.createEl('p', {text: describeAction(action)});
-    if (action.kind === 'session' && status.backgroundTurn) {
+    const validate = action.kind === 'session' && status.customTiming
+      ? timingControls(modal.contentEl, action, details) : () => true;
+    if (action.kind === 'session' && status.backgroundTurn && !status.customTiming) {
       const select = modal.contentEl.createEl('select', {attr: { 'aria-label': 'Full access duration' }});
       select.createEl('option', { value: '', text: 'This chat · 15 min' });
       for (const minutes of turnLimits) {
@@ -33,13 +38,13 @@ export async function authorize(app: App, remote: RemoteClient, action: AccessAc
     }
     if (action.kind === 'session' && status.passkeys) {
       const key = modal.contentEl.createEl('button', {text:'Use passkey'});
-      key.onclick = () => { submitted = true; modal.close(); resolve(null); };
+      key.onclick = () => { if (!validate()) return; submitted = true; modal.close(); resolve(null); };
     }
     modal.contentEl.createEl('p', {text:'Glovebox password'});
     const input = modal.contentEl.createEl('input', { attr: { type: 'password', autocomplete: 'off', autocapitalize: 'none', 'aria-label': 'Glovebox authorization password' } });
     const button = modal.contentEl.createEl('button', { text: 'Authorize', cls: 'mod-cta' });
     const submit = () => {
-      if (!input.value) return;
+      if (!validate() || !input.value) return;
       const value = input.value;
       input.value = '';
       submitted = true;

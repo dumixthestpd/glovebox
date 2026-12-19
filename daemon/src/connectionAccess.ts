@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { describeAction, turnLimits, type AccessAction } from '../../src/remote/AccessActions';
+import { accessDeadline, describeAction, turnLimits, type AccessAction } from '../../src/remote/AccessActions';
 import { accessSocket } from './access';
 import { browseHostFolders } from './hostManagement';
 import { changeGrant, mobileScope } from './mobileWorkspace';
@@ -43,6 +43,10 @@ export class ConnectionAccess {
   }
 
   private validate(action: AccessAction) {
+    if (action?.kind === 'session' && action.timing !== undefined) {
+      if (action.turnMinutes !== undefined) throw new Error('Ambiguous time limit.');
+      accessDeadline(action.timing);
+    }
     if (!action || typeof action.vaultName !== 'string' || !action.vaultName.trim() || action.vaultName.length > 255 ||
         /[\x00-\x1f]/.test(action.vaultName) ||
         !['register','session','folders'].includes(action.kind) ||
@@ -77,7 +81,7 @@ export class ConnectionAccess {
       case 'access.profile':
         if (!this.keys) throw new Error('Set up Glovebox private HTTPS on this Mac first.');
         return this.keys.profile();
-      case 'access.status': return { passkeys: !!this.keys, backgroundTurn: true };
+      case 'access.status': return { passkeys: !!this.keys, backgroundTurn: true, customTiming: true };
       case 'access.start': return this.gate.start(p.startLoginRequest);
       case 'access.finish':
         this.validate(p.action);

@@ -400,3 +400,25 @@ it.each(['Create folder', 'Reject', 'changed'])('reviews a new subfolder on the 
     expect(createFolder).toHaveBeenCalledTimes(decision === 'Create folder' ? 1 : 0);
   } finally { open.mockRestore(); }
 });
+
+it('refuses queued edits after a sync changed even unrelated lines', async () => {
+  const file = {path:'a.md',stat:{size:6}};
+  const process = jest.fn();
+  const device = new MobileVault({vault:{getFileByPath: () => file, read:async ()=>'abc123', process},
+    workspace:{getActiveFile:()=>file,getLeavesOfType:()=>[]}} as unknown as App);
+  await expect(device.reviewPending({payload:{action:'replace',path:'a.md',before:'abc',after:'def'},
+    digest:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',uncertain:false})).rejects.toThrow(/changed/i);
+  expect(process).not.toHaveBeenCalled();
+});
+
+it('reads a long open note from its current editor for staging', async () => {
+  const {MarkdownView} = await import('obsidian');
+  const file = {path:'a.md',stat:{size:65000}};
+  const view = Object.assign(Object.create(MarkdownView.prototype), {
+    file, getMode: () => 'source', editor:{getValue:()=> 'A'.repeat(65000)},
+  });
+  const device = new MobileVault({vault:{getFileByPath:()=>file},
+    workspace:{getActiveFile:()=>file,getLeavesOfType:()=>[{view}]}} as unknown as App);
+  const read = await device.call({action:'read',path:'a.md'}) as {base64:string};
+  expect(read.base64).toBe(Buffer.from('A'.repeat(65000)).toString('base64'));
+});

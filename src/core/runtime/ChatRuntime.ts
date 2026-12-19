@@ -42,9 +42,10 @@ export interface DeviceBridge {
 export interface ChatRuntime {
   bindWorkspace?(source: () => HostWorkspace): void;
   isBackgroundTurn?(): boolean;
-  onAccessChange?(listener: (expires: number, background: boolean) => void): () => void;
+  onAccessChange?(listener: (expires: number, background: boolean, adjustable?: boolean, resettable?: boolean) => void): () => void;
   unlockAccess?(): Promise<void>;
   extendAccess?(): Promise<void>;
+  changeAccessTime?(): Promise<unknown>;
   lockAccess?(): void;
   readonly providerId: ProviderId;
 

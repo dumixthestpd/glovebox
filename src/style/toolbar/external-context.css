@@ -290,3 +290,45 @@
   width: 17px;
   height: 17px;
 }
+
+.glovebox-access-time,
+.glovebox-review-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-3);
+}
+
+.glovebox-access-time > * {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: 40px;
+}
+
+.glovebox-access-time [hidden],
+.glovebox-review-queue [hidden] {
+  display: none;
+}
+
+.glovebox-review-entry {
+  padding-top: var(--size-4-2);
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.glovebox-review-entry > div {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.glovebox-review-entry small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.glovebox-review-queue pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 35vh;
+  overflow: auto;
+}

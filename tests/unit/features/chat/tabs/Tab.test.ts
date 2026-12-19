@@ -2601,6 +2601,7 @@ describe('Tab - ChatState Callback Integration', () => {
       const onStreamingChanged = jest.fn();
       const options = createMockOptions({ onStreamingChanged });
       Object.assign(options.plugin.app, { loadLocalStorage: () => null });
+      Object.assign(options.plugin.app.vault, { getName: () => "DeviceCheck" });
       const tab = createTab(options);
       const cancelStreaming = jest.fn();
       tab.controllers.inputController = { cancelStreaming } as unknown as typeof tab.controllers.inputController;

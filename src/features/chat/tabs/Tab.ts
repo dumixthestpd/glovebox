@@ -29,6 +29,8 @@ import { TOOL_AGENT_OUTPUT } from '../../../core/tools/toolNames';
 import type { ChatMessage, Conversation, PocketCodexSettings, StreamChunk } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
 import { mountDictation } from '../../../remote/Dictation';
+import { mountPendingReviews } from '../../../remote/PendingReviews';
+import { prepareForAuthorization } from '../../../remote/transcript';
 import { WorkspaceSelection } from '../../../remote/WorkspaceSelection';
 import { mountWorkspaceButton } from '../../../remote/WorkspaceSettings';
 import { SlashCommandDropdown } from '../../../shared/components/SlashCommandDropdown';
@@ -653,10 +655,20 @@ export function createTab(options: TabCreateOptions): TabData {
     dom.eventCleanups.push(voice.dispose);
 
     const row = dom.inputContainerEl.querySelector<HTMLElement>('.glovebox-voice-row') ?? dom.navRowEl;
+    dom.eventCleanups.push(mountPendingReviews(plugin.app, row));
     const access = row.createEl('button', {cls:'pocket-codex-access-toggle', text:'Unlock', attr:{type:'button'}});
     const extend = row.createEl('button', {cls:'pocket-codex-access-extend', text:'Extend',
-      attr:{type:'button', 'aria-label':'Extend full access to 15 minutes'}});
-    extend.hidden = true;
+      attr:{type:'button', 'aria-label':'Reset the original duration from now'}});
+    const changeTime = row.createEl('button', {text:'Time', attr:{type:'button','aria-label':'Change access time'}});
+    changeTime.hidden = extend.hidden = true;
+    let custom = false;
+    let resettable = false;
+    changeTime.onclick = async () => {
+      changeTime.disabled = true;
+      try { await tab.service?.changeAccessTime?.(); }
+      catch (error) { new Notice(String(error)); }
+      finally { changeTime.disabled = false; }
+    };
     let expires = 0;
     let background = false;
     let timer: number | undefined;
@@ -670,16 +682,19 @@ export function createTab(options: TabCreateOptions): TabData {
         tab.service?.lockAccess?.();
         return;
       }
-      access.textContent = left ? (background ? 'Turn ' : 'Full ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0') : 'Unlock';
+      access.textContent = left ? (background ? 'Turn ' : 'Full ') + (left === Infinity ? '∞' : Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0')) : 'Unlock';
       access.setAttribute('aria-label', left ? 'Return to workspace permissions' : 'Unlock full Mac access for this chat');
       access.setAttribute('aria-pressed', String(!!left));
-      extend.hidden = !left || background;
+      extend.hidden = !left || (custom ? !resettable : background);
+      changeTime.hidden = !left || !custom;
     };
-    dom.renderAccess = (value, oneTurn) => {
+    dom.renderAccess = (value, oneTurn, adjustable, renew) => {
+      custom = !!adjustable;
+      resettable = !!renew;
       background = oneTurn;
       expires = value;
       window.clearInterval(timer);
-      if (value) timer = window.setInterval(tick, 1000);
+      if (value && Number.isFinite(value)) timer = window.setInterval(tick, 1000);
       tick();
     };
     tick();
@@ -690,6 +705,7 @@ export function createTab(options: TabCreateOptions): TabData {
         return;
       }
       if (state.isStreaming || state.isCreatingConversation) { new Notice('Finish the current turn first.'); return; }
+      prepareForAuthorization();
       access.disabled = true;
       try {
         await initializeTabService(tab, plugin);
@@ -711,7 +727,7 @@ export function createTab(options: TabCreateOptions): TabData {
     }));
     dom.eventCleanups.push(() => {
       window.clearInterval(timer);
-      access.onclick = extend.onclick = null;
+      changeTime.onclick = access.onclick = extend.onclick = null;
     });
 
     stopTurn = row.createEl('button', {
@@ -841,7 +857,7 @@ export async function initializeTabService(
     service = runtime;
     if (Platform?.isDesktopApp === false) {
       runtime.bindWorkspace?.(() => WorkspaceSelection.forVault(plugin.app).value);
-      const unsubscribe = runtime.onAccessChange?.((expiry, background) => tab.dom.renderAccess?.(expiry, background));
+      const unsubscribe = runtime.onAccessChange?.((...args) => tab.dom.renderAccess?.(...args));
       if (unsubscribe) tab.dom.eventCleanups.push(unsubscribe);
     }
     unsubscribeReadyState = runtime.onReadyStateChange(() => {});

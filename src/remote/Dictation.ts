@@ -1,7 +1,7 @@
 import { Notice, setIcon } from 'obsidian';
 
 import { getRemoteClient } from './registration';
-import { insertTranscript } from './transcript';
+import { insertTranscript, transcriptPosition } from './transcript';
 
 async function pcm(clip: Blob): Promise<string> {
   if (!clip.size || clip.size > 16 * 1024 * 1024) throw new Error('Choose a short recording under 16 MB.');
@@ -36,6 +36,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   let interval: number | undefined;
   let generation = 0;
   let useFile = false;
+  let position = transcriptPosition(input);
   function idle() {
     generation++;
     if (active === idle) active = undefined;
@@ -63,8 +64,8 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       const result = await getRemoteClient().rpc<{text:string}>('voice.transcribe',{ data });
       if (id !== generation || !input.isConnected) return;
       if (!result.text) { new Notice('No speech detected.'); return; }
-      insertTranscript(input, result.text);
-      if (input.offsetWidth) input.focus();
+      insertTranscript(input, result.text, position);
+      // Never move focus away from a password field or another editor.
     } catch (e) {
       if (id === generation) new Notice('Dictation failed. ' + String(e));
     } finally {
@@ -89,6 +90,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   button.onclick = async () => {
     if (recorder?.state === 'recording') { stop(); return; }
     if (active) { new Notice('Finish the other recording first.'); return; }
+    position = transcriptPosition(input);
     if (useFile) { picker.click(); return; }
     const id = generation;
     active = idle;
@@ -130,11 +132,18 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       }
     }
   };
+  const beforeAccess = () => {
+    if (active !== idle) return;
+    if (recorder?.state === 'recording') stop();
+    else if (!recorder && button.textContent === 'Starting…') idle();
+  };
+  input.ownerDocument.addEventListener('glovebox-before-authorization', beforeAccess);
   const onHidden = () => { if (input.ownerDocument.hidden && stream) idle(); };
   input.ownerDocument.addEventListener('visibilitychange', onHidden);
   return {
     cancel: () => { if (active === idle) idle(); },
     dispose: () => {
+      input.ownerDocument.removeEventListener('glovebox-before-authorization', beforeAccess);
       input.ownerDocument.removeEventListener('visibilitychange',onHidden);
       idle();
     },

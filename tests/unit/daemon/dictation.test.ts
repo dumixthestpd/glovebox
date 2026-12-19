@@ -1,5 +1,6 @@
+/** @jest-environment jsdom */
 import { decodeAudio, transcribe } from '../../../daemon/src/dictation';
-import { insertTranscript } from '../../../src/remote/transcript';
+import { insertTranscript, prepareForAuthorization } from '../../../src/remote/transcript';
 
 it('accepts only bounded mono PCM for local dictation', () => {
   const pcm = Buffer.alloc(16000);
@@ -9,12 +10,22 @@ it('accepts only bounded mono PCM for local dictation', () => {
   }
 });
 
-it('replaces the selection, dispatches input, and never sends the message', () => {
-  const input = { selectionStart:2,selectionEnd:4, setRangeText:jest.fn(), dispatchEvent:jest.fn() };
-  insertTranscript(input as unknown as HTMLTextAreaElement,'  记录  ');
-  expect(input.setRangeText).toHaveBeenCalledWith('记录',2,4,'end');
-  expect(input.dispatchEvent).toHaveBeenCalledTimes(1);
-  expect(input.dispatchEvent.mock.calls[0][0].type).toBe('input');
+it('inserts after the selection without removing the draft', () => {
+  const input = document.createElement('textarea');
+  input.value = 'abcdef';
+  input.setSelectionRange(2, 4);
+  insertTranscript(input, ' X ');
+  expect(input.value).toBe('abcdXef');
+  expect(input.selectionStart).toBe(5);
+});
+
+it('preserves edits made while transcription is pending', () => {
+  const input = document.createElement('textarea');
+  input.value = 'original';
+  const snapshot = { value: input.value, end: 3 };
+  input.value = 'new draft';
+  insertTranscript(input, 'speech', snapshot);
+  expect(input.value).toBe('new draft\nspeech');
 });
 
 it('requires the Mac to configure Qwen explicitly without a fallback provider', async () => {
@@ -25,4 +36,20 @@ it('requires the Mac to configure Qwen explicitly without a fallback provider', 
   } finally {
     if (original !== undefined) process.env.GLOVEBOX_QWEN_MODEL = original;
   }
+});
+
+it('stops capture before authentication and preserves password focus on return', () => {
+  const input = document.createElement('textarea');
+  const password = document.createElement('input');
+  password.type = 'password';
+  document.body.append(input,password);
+  const stop = jest.fn();
+  document.addEventListener('glovebox-before-authorization', stop, {once:true});
+  prepareForAuthorization();
+  expect(stop).toHaveBeenCalledTimes(1);
+  password.focus();
+  insertTranscript(input, 'draft');
+  expect(document.activeElement).toBe(password);
+  password.remove();
+  input.remove();
 });

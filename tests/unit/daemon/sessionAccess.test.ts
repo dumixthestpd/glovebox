@@ -93,6 +93,30 @@ test.each([0, -1, 999, NaN])('rejects unapproved turn duration %s', minutes => {
   expect(() => new SessionGrant(null, socket, jest.fn(), undefined, minutes)).toThrow();
 });
 
+test('custom chat intervals reset explicitly and a signed update can choose a fixed clock time', () => {
+  const grant = new SessionGrant('s', socket, jest.fn(), undefined, undefined, {scope:'chat', minutes:15});
+  try {
+    grant.changeTiming(grant.id, {scope: 'chat', minutes: 47});
+    expect(grant.extend(grant.id).remaining).toBe(47 * 60000);
+    const until = Date.now() + 60000;
+    grant.changeTiming(grant.id, {scope: 'chat', until});
+    expect(grant.details().remaining).toBeLessThanOrEqual(60000);
+    expect(() => grant.extend(grant.id)).toThrow();
+    expect(() => grant.changeTiming(grant.id, {scope: 'turn', minutes: 10})).toThrow();
+  } finally { grant.close(); }
+});
+
+test('unlimited one-turn access survives the clock but cannot start a second turn', () => {
+  const grant = new SessionGrant(null, socket, jest.fn(), undefined, undefined, {scope:'turn', minutes:0});
+  try {
+    expect(grant.details()).toMatchObject({remaining:0, unlimited:true, background:true});
+    grant.bindThread('a');
+    grant.changeTiming(grant.id, {scope:'turn',minutes:999});
+    expect(() => grant.bindThread('a')).toThrow();
+    expect(() => grant.changeTiming('wrong', {scope:'turn',minutes:0})).toThrow();
+  } finally { grant.close(); }
+});
+
 test('taking the verifier offline revokes the session grant', async () => {
   const revoke = jest.fn();
   const grant = new SessionGrant('s', socket, revoke);

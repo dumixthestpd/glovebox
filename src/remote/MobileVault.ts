@@ -6,6 +6,7 @@ import { renderReviewActions, renderReviewFields } from '../features/chat/Select
 import { ConfirmModal } from '../shared/modals/ConfirmModal';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
 import { differenceSummary, pdfPreview } from './filePreview';
+import type { PendingItem } from './pendingTypes';
 
 type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
 
@@ -48,6 +49,33 @@ export class MobileVault {
   private snapshot?: Snapshot;
   private modal?: Modal | InlineReview;
   private generation = 0;
+  private canDefer = false;
+  private reviewingPending = false;
+
+  async reviewPending(item: PendingItem) {
+    const {payload, digest, uncertain} = item;
+    const action = String(payload.action);
+    if (!['mkdir','deliver','replace','edit_file','move','trash'].includes(action)) throw new Error('Invalid proposal.');
+    if (uncertain && action === 'deliver' && !payload.folder) {
+      throw new Error('Previous delivery unconfirmed. Check your attachment folder before requesting another copy.');
+    }
+    let revision: string | undefined;
+    if (!['deliver','mkdir'].includes(action)) {
+      const read = await this.call({action:'read',path:payload.path}) as {ok:boolean};
+      const snapshot = this.snapshot;
+      if (!read.ok || !snapshot || !digest || !crypto.subtle) throw new Error('Cannot verify the original file.');
+      const data = 'bytes' in snapshot ? snapshot.bytes : new TextEncoder().encode(snapshot.text);
+      const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
+      if (Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest) {
+        throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
+      }
+      revision = snapshot.revision;
+    }
+    this.reviewingPending = true;
+    try {
+      return await this.call({...payload, revision}) as {ok:boolean; status?:string; error?:string};
+    } finally { this.reviewingPending = false; }
+  }
 
   constructor(private app: App) {}
 
@@ -86,14 +114,25 @@ export class MobileVault {
           : `Save unconfirmed. Check ${target} before retrying.`, 10000);
         resolve({ ok: status === 'applied', status, path: target });
       };
-      const timer = window.setTimeout(() => { if (!applying) modal.close(); }, 240000);
+      const later = () => {
+        if (applying || finished) return;
+        finish(this.canDefer ? 'defer' : 'rejected');
+        modal.close();
+      };
+      const timer = window.setTimeout(later, 240000);
       modal.onClose = () => { if (!applying) finish(feedback ? 'revise' : 'rejected'); };
       modal.onOpen = () => {
         const accept = operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
         modal.setTitle(operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
-        actions.createEl('button', { text: 'Reject' }).onclick = () => modal.close();
+        actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => modal.close();
         const request = actions.createEl('button', { text: 'Request changes' });
+        if (this.reviewingPending) {
+          request.hidden = comment.hidden = true;
+          request.remove?.();
+        } else if (this.canDefer) {
+          actions.createEl('button', {text:'Later'}).onclick = later;
+        }
         request.onclick = () => {
           if (showFeedback(comment, request)) return;
           if (!comment.value.trim()) { comment.focus(); return; }
@@ -130,6 +169,9 @@ export class MobileVault {
     checkDelivery(filename, bytes);
     const { vault, workspace, fileManager } = this.app;
     const prior = action === 'edit_file' ? this.snapshot : undefined;
+    if (action === 'edit_file' && prior && this.view(prior.file)) {
+      throw new Error('The long note was read successfully. Close its editor before replacing the entire file.');
+    }
     if (action === 'edit_file' && (!prior || prior.path !== path || prior.revision !== revision ||
         !('bytes' in prior) || prior.file.path !== path || vault.getFileByPath(prior.path) !== prior.file)) {
       throw new Error('Use mobile_read first. For text use mobile_replace.');
@@ -320,6 +362,9 @@ export class MobileVault {
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
       const { vault, workspace } = this.app;
       if (this.modal) throw new Error('Finish the existing proposal first.');
+      this.canDefer = (raw as Record<string, unknown>).canDefer === true;
+      if (this.canDefer && !this.reviewingPending && typeof document !== 'undefined' && document.hidden &&
+          ['mkdir','deliver','move','trash','replace','edit_file'].includes(String(action))) return {status:'defer'};
       if (action === 'mkdir') return await this.createFolder(path, generation);
       if (action === 'move' || action === 'trash') {
         return await this.organize(action, raw as Record<string, unknown>, generation);
@@ -361,8 +406,8 @@ export class MobileVault {
           isText(target) && !(file.stat?.size > 240000) ? await vault.read(file) : undefined;
         if (generation !== this.generation || this.modal) throw new Error('Cancelled');
         if (text === undefined || text.length > 60000) {
-          if (view) throw new Error('Close this long note before requesting a whole-file edit.');
-          const bytes = new Uint8Array(await vault.readBinary(file));
+          const bytes = view && text !== undefined ? new TextEncoder().encode(text) :
+            new Uint8Array(await vault.readBinary(file));
           if (bytes.length > maxDelivery || this.generation !== generation || this.modal) throw new Error('File unavailable.');
           this.snapshot = { file, path: target, revision: crypto.randomUUID(), bytes };
           return { ok: true, path: target, revision: this.snapshot.revision, base64: encode(bytes) };

@@ -38,7 +38,9 @@ import type {
   StreamChunk,
   ToolCallInfo,
 } from '../core/types';
+import type { GrantInfo } from './AccessActions';
 import { authorize, fullAccessPrompt } from './FullAccess';
+import { deferReviewKey } from './pendingTypes';
 import {
   type ApprovalCallbackPayload,
   type CallbackKind,
@@ -104,21 +106,21 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   private readonly app?: App;
   private canceledGeneration = 0;
-  private grant?: {id: string; expires:number; turnMinutes?:number};
-  private accessListeners = new Set<(expires:number, background:boolean) => void>();
+  private grant?: Omit<GrantInfo, 'remaining'> & {expires:number};
+  private accessListeners = new Set<(expires:number, background:boolean, adjustable?:boolean, resettable?:boolean) => void>();
   private stopWatching?: () => void;
   private authorizing = false;
   private stopPending = false;
 
-  onAccessChange(listener: (expires:number, background:boolean) => void) {
+  onAccessChange(listener: (expires:number, background:boolean, adjustable?:boolean, resettable?:boolean) => void) {
     this.accessListeners.add(listener);
-    listener(this.grant?.expires ?? 0, !!this.grant?.turnMinutes);
+    listener(this.grant?.expires ?? 0, !!(this.grant?.background || this.grant?.turnMinutes), !!this.grant?.timing, !!this.grant?.timing?.minutes);
     return () => { this.accessListeners.delete(listener); };
   }
 
-  private updateGrant(result?: {id:string; remaining:number; turnMinutes?:number}) {
-    this.grant = result ? {id:result.id, expires:Date.now()+result.remaining, turnMinutes:result.turnMinutes} : undefined;
-    this.accessListeners.forEach(f => f(this.grant?.expires ?? 0, !!this.grant?.turnMinutes));
+  private updateGrant(result?: GrantInfo) {
+    this.grant = result ? {...result, expires:result.unlimited ? Infinity : Date.now()+result.remaining} : undefined;
+    this.accessListeners.forEach(f => f(this.grant?.expires ?? 0, !!(this.grant?.background || this.grant?.turnMinutes), !!this.grant?.timing, !!this.grant?.timing?.minutes));
   }
 
   async unlockAccess() {
@@ -141,14 +143,33 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   isBackgroundTurn() {
-    return !!this.grant?.turnMinutes && this.queryActive;
+    return !!(this.grant?.background || this.grant?.turnMinutes) && this.queryActive;
   }
 
   async extendAccess() {
     const grant = this.grant;
-    if (!grant || grant.turnMinutes || grant.expires <= Date.now() || !this.runtimeId) throw new Error('Unlock this chat again.');
-    const result = await this.client.rpc<{id:string; remaining:number}>('runtime.extend', {runtimeId:this.runtimeId,id:grant.id});
+    if (!grant || grant.expires <= Date.now() || !this.runtimeId) throw new Error('Unlock this chat again.');
+    const result = grant.timing && !grant.timing.minutes
+      ? await this.changeAccessTime()
+      : await this.client.rpc<GrantInfo>('runtime.extend', {runtimeId:this.runtimeId,id:grant.id});
     if (this.grant === grant && result.id === grant.id) this.updateGrant(result);
+  }
+
+  async changeAccessTime(): Promise<GrantInfo> {
+    const grant = this.grant;
+    if (!this.app || !grant?.timing || !this.mobileVault?.vaultName || !this.runtimeId || this.authorizing) {
+      throw new Error('Unlock this chat again.');
+    }
+    this.authorizing = true;
+    try {
+      const next = await authorize(this.app, this.client, {
+        kind:'session', vaultName:this.mobileVault.vaultName, runtimeId:this.runtimeId,
+        sessionId:this.conversationState?.sessionId ?? null, renew:grant.id, timing:grant.timing,
+      });
+      if (this.grant !== grant || next.id !== grant.id) throw new Error('The original grant has ended.');
+      this.updateGrant(next);
+      return next;
+    } finally { this.authorizing = false; }
   }
 
   lockAccess() {
@@ -302,6 +323,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.queryActive = true;
 
     const params: RuntimeQueryParams = {
+      ...(this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
       runtimeId,
       request: turnRequestToWire(turn.request),
       history: conversationHistory,
@@ -367,7 +389,8 @@ export class RemoteChatRuntime implements ChatRuntime {
       yield { type: 'error', content: e instanceof Error ? e.message : String(e) };
     } finally {
       this.mobileVault?.cancel();
-      if (this.grant?.turnMinutes && this.runtimeId === runtimeId) {
+      if (this.app && typeof window !== 'undefined') window.dispatchEvent(new Event('glovebox-reviews'));
+      if (this.isBackgroundTurn() && this.runtimeId === runtimeId) {
         this.releaseRuntime();
         this.setReady(false);
       }
@@ -439,7 +462,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   private releaseRuntime(notify = true) {
-    const background = this.grant?.turnMinutes ? this.grant : undefined;
+    const background = (this.grant?.background || this.grant?.turnMinutes) ? this.grant : undefined;
     if (this.grant) this.updateGrant();
     const runtimeId = this.runtimeId;
     this.runtimeId = null;
@@ -555,7 +578,7 @@ export class RemoteChatRuntime implements ChatRuntime {
 
     this.creating = (async () => {
       const params: RuntimeCreateParams = {
-        ...(this.mobileVault ? { fileManagement: true, folderCreation: true } : {}),
+        ...(this.mobileVault ? { fileManagement: true, folderCreation: true, pendingReviews: true } : {}),
         ...(selected?.workspacePath ? { workspacePath: selected.workspacePath } : {}),
         ...(selected?.contextPaths.length ? { contextPaths: selected.contextPaths } : {}),
         providerId: this.providerId, mobileVault: !!this.mobileVault, vaultName: this.mobileVault?.vaultName,
@@ -608,7 +631,7 @@ export class RemoteChatRuntime implements ChatRuntime {
       const result = await this.client.rpc<RuntimeAttachResult>('runtime.attach', {
         runtimeId,
         fromSeq: this.lastEventSeq,
-        ...(this.grant?.turnMinutes ? { sessionGrant: this.grant.id } : {}),
+        ...(this.grant && (this.grant.background || this.grant.turnMinutes) ? { sessionGrant: this.grant.id } : {}),
       } satisfies RuntimeAttachParams);
 
       if (this.runtimeId !== runtimeId) return;

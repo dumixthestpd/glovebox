@@ -22,17 +22,17 @@ Use `status` to test the local socket, `revoke` to restart the verifier and clos
 
 ## Session controls
 
-Tap **Unlock** in the chat composer. Enter the separate Glovebox password or choose a previously registered passkey. The **Full mm:ss** button shows how long this chat has left. Normal follow-ups share that authorization. Sending messages leaves the deadline unchanged. **Extend** resets it to 15 minutes, including while a turn runs. Expired grants require fresh verification. The `@full ` prefix on the updated client opens the same prompt when locked. Older dev.10 clients retain their single-request behavior.
+Tap **Unlock** in the chat composer. Enter the separate Glovebox password or choose a previously registered passkey. The **Full mm:ss** button shows how long this chat has left. Normal follow-ups share that authorization. Sending messages leaves the deadline unchanged. **Extend** restarts the chosen interval. **Time** changes it after verification. Choose whole minutes (default 15, zero for no timer) or a future local date and time. With no timer a stalled turn may retain access indefinitely. Expired grants require fresh verification. The `@full ` prefix on the updated client opens the same prompt when locked. Older dev.10 clients retain their single-request behavior.
 
 In **This chat** mode, tap **Full mm:ss** to lock immediately. **Stop**, disconnect, session or workspace changes and the Mac revoke command also end access. The Mac interrupts the active authorized turn. Completed changes persist and independently launched processes may continue. Each Mac folder approval requires a separate password check, gives two minutes to select one folder and persists the chosen folder grant on the Mac.
 
 ### Background turns
 
-Choose **Unlock → One background turn** and select 30, 60 or 120 minutes before approval. Each authorization applies to one turn. The countdown starts at approval. The access timer cannot be extended. Steer stays within the current turn. A queued follow-up needs its own authorization for Full access.
+Choose **Unlock → One background turn** and choose the time limit before approval. Each authorization applies to one turn. The countdown starts at approval. Steer stays within the current turn. A queued follow-up needs its own authorization for Full access.
 
 Once the Mac accepts the turn, it can keep running after a tab switch, screen lock or network loss. Keep the Mac awake and the daemon running. Use **Stop** while connected or revoke access on the Mac. An offline stop cannot reach the Mac until the device reconnects. The deadline ends Glovebox access. Files already written and independently launched processes may remain.
 
-Return to the same running Obsidian instance to receive buffered results. The Mac keeps up to 1,000 recent events and retains completed background results for about 30 minutes. Force-quitting the app or an OS process eviction can lose the live connection. Offline Vault reads and reviews require a connected device. Review pending changes on the device and verify the destination before retrying.
+Return to the same running Obsidian instance to receive buffered results. The Mac keeps up to 1,000 recent events and retains completed background results for about 30 minutes. Force-quitting the app or an OS process eviction can lose the live connection. Open **Review** in the composer to queue new proposals for later. The Mac stores pending proposals per paired client and Vault until saved or discarded. They can include full file contents. Review them after reconnecting. Only new Markdown and text files with explicit destination folders support batch preview. Existing files require a matching source read in that turn and a fresh content check at review. Offline reads still need the device. If a save acknowledgment was lost, check the destination first. Review pending changes on the device and verify the destination before retrying.
 
 ### Host permissions
 

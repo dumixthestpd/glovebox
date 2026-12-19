@@ -41,7 +41,7 @@ it('sends the open device Vault name on runtime creation', async () => {
   });
   await runtime.ensureReady();
   expect(client.rpc).toHaveBeenCalledWith('runtime.create', {
-    providerId: 'codex', mobileVault: true, vaultName: 'Lab notes', fileManagement: true, folderCreation: true,
+    providerId: 'codex', mobileVault: true, vaultName: 'Lab notes', fileManagement: true, folderCreation: true, pendingReviews: true,
   });
 });
 
@@ -184,5 +184,5 @@ it.each([false, true])('reattaches a background turn and revokes Full (lost ackn
   expect(client.rpc).toHaveBeenCalledWith('runtime.attach', {runtimeId:'lease', fromSeq:0, sessionGrant:'token'});
   expect((await pending).value).toMatchObject({content:'finished'});
   expect((await stream.next()).done).toBe(true);
-  expect(updates).toHaveBeenLastCalledWith(0, false);
+  expect(updates).toHaveBeenLastCalledWith(0, false, false, false);
 });

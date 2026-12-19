@@ -66,7 +66,7 @@ it('rejects stale grants, changed threads and revoked access before steering', a
 
 it('requires the same turn token to reconnect and replays only unseen events', () => {
   const { host, server } = createRuntime();
-  Object.assign(host, { ownerSocket: null, grant: { id: 'token', turnMinutes: 60 },
+  Object.assign(host, { ownerSocket: null, grant: { id: 'token', background: true },
     buffer: [{seq: 1, ev: { k: 'accepted' }}, {seq: 2, ev: { k: 'end' }}], replayOnly: true });
   const socket = { OPEN: 1, readyState: 1, send: jest.fn() };
   const attach = (sessionGrant?: string) => server['rpcRuntimeAttach'](socket as never,

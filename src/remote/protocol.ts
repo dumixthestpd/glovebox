@@ -161,6 +161,7 @@ export type ServerMessage =
 // ---------------------------------------------------------------------------
 
 export interface RuntimeCreateParams {
+  pendingReviews?: boolean;
   fileManagement?: boolean;
   folderCreation?: boolean;
   workspacePath?: string;
@@ -197,6 +198,7 @@ export interface RuntimeCallParams {
 }
 
 export interface RuntimeQueryParams {
+  deferReviews?: boolean;
   sessionGrant?: string;
   access?: { finishLoginRequest: string; mac: string };
   runtimeId: string;

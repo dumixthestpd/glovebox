@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { ConnectionAccess } from './connectionAccess';
 import { PasskeyService } from './passkey';
+import { PendingReviews } from './pendingReviews';
 import { SessionGrant } from './sessionAccess';
 import type { Server } from 'http';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -78,6 +79,9 @@ interface RuntimeHost {
   queryRunning: boolean;
   activeQueryGrant?: string;
   replayOnly?: boolean;
+  reviews?: PendingReviews;
+  deferReviews?: boolean;
+  reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
   lastDeviceTurn?: string;
@@ -254,7 +258,7 @@ export class PocketCodexServer {
         if (host.ownerSocket === socket) {
           host.proof?.close();
           host.proof = undefined;
-          if (!((host.queryRunning || host.replayOnly) && host.grant?.turnMinutes) &&
+          if (!((host.queryRunning || host.replayOnly) && host.grant?.background) &&
               (host.grant || host.elevated || host.unlocking)) this.stopFullAccess(host);
           host.ownerSocket = null;
           host.lastSeen = Date.now();
@@ -309,6 +313,20 @@ export class PocketCodexServer {
   }
 
   private async dispatchRpc(socket: WebSocket, method: string, params: unknown): Promise<unknown> {
+    if (method.startsWith('review.')) {
+      const clientId = socketMeta.get(socket)!.clientId!;
+      const {vaultName, id} = params as {vaultName:string; id:string};
+      if (!vaultName || !deviceProjects(clientId, undefined, vaultName).length) {
+        if (method === 'review.list') return [];
+        throw new Error('No project for this Vault.');
+      }
+      const scope = mobileScope(this.options.vaultPath, clientId, undefined, vaultName);
+      const reviews = new PendingReviews(path.dirname(scope.codexHome),clientId,vaultName);
+      if (method === 'review.list') return reviews.list();
+      if (method === 'review.get') return reviews.get(id);
+      if (method === 'review.remove') { reviews.remove(id); return {ok:true}; }
+      throw new Error('Unknown review action.');
+    }
     if (method.startsWith('access.')) {
       const clientId = socketMeta.get(socket)!.clientId!;
       let gate = this.approvals.get(socket);
@@ -316,13 +334,19 @@ export class PocketCodexServer {
         gate = new ConnectionAccess(clientId, this.options.vaultPath, this.keys, action => {
           const host = this.requireHost(action.runtimeId);
           if (host.ownerSocket !== socket || host.clientId !== clientId || socket.readyState !== socket.OPEN ||
-              host.vaultName !== action.vaultName || host.queryRunning || host.elevated || host.grant ||
-              host.unlocking || host.proof || host.runtime.getSessionId() !== action.sessionId) {
+              host.vaultName !== action.vaultName || host.elevated ||
+              (action.renew === undefined && (host.queryRunning || host.grant)) ||
+              host.unlocking || host.proof || (host.runtime.getSessionId() !== action.sessionId && !(action.renew && action.sessionId === null))) {
             throw new Error('Conversation changed. Unlock the active chat again.');
           }
           if (host.replayOnly) throw new Error('This turn has finished.');
-          host.grant = new SessionGrant(action.sessionId, accessSocket, () => this.stopFullAccess(host), undefined, action.turnMinutes);
-          return { id: host.grant.id, remaining: (action.turnMinutes ?? 15) * 60_000, turnMinutes: action.turnMinutes };
+          if (action.renew !== undefined) {
+            if (!host.grant || !action.timing) throw new Error('The original grant has ended.');
+            return host.grant.changeTiming(action.renew, action.timing);
+          }
+          host.grant = new SessionGrant(action.sessionId, accessSocket, () => this.stopFullAccess(host),
+            undefined, action.turnMinutes, action.timing);
+          return host.grant.details();
         });
         this.approvals.set(socket, gate);
       }
@@ -333,14 +357,14 @@ export class PocketCodexServer {
       if (host?.replayOnly && method !== 'runtime.attach' && method !== 'runtime.dispose') {
         throw new Error('This turn has finished.');
       }
-      const attachingTurn = method === 'runtime.attach' && host?.grant?.turnMinutes;
+      const attachingTurn = method === 'runtime.attach' && host?.grant?.background;
       if (host?.grant && !attachingTurn && !['runtime.query','runtime.dispose','runtime.call','runtime.extend','runtime.lock'].includes(method)) {
         throw new Error('Lock this chat before changing the connection.');
       }
       if ((host?.elevated || host?.unlocking) && method !== 'runtime.dispose') {
         throw new Error('Finish or stop the authorized turn first.');
       }
-      const disposingTurn = method === 'runtime.dispose' && host?.grant?.turnMinutes &&
+      const disposingTurn = method === 'runtime.dispose' && host?.grant?.background &&
         host.grant.id === (params as {sessionGrant?: string}).sessionGrant;
       if (host && (host.clientId !== socketMeta.get(socket)?.clientId ||
           (method !== 'runtime.attach' && !disposingTurn && host.ownerSocket !== socket))) {
@@ -493,6 +517,7 @@ export class PocketCodexServer {
       lastSeen: Date.now(),
       queryRunning: false,
       stagedFiles: new Set(),
+      reviews: params.pendingReviews ? new PendingReviews(path.dirname(scope.codexHome), clientId, params.vaultName) : undefined,
       lastConversation: null,
     };
     {
@@ -506,16 +531,30 @@ export class PocketCodexServer {
         if (params.fileManagement !== true && (['move', 'trash'].includes(args.action) || args.folder !== undefined)) {
           return { ok: false, error: 'Update the device plugin and open a new chat to organize files.' };
         }
+        if (!host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
+        const canQueue = !!host.reviews && ['replace','edit_file','deliver','move','trash','mkdir'].includes(args.action);
+        if (!host.ownerSocket && ['read','find'].includes(args.action) && host.reviews) {
+          this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Waiting up to 5 minutes for the device Vault…_\n\n'}});
+          await this.waitForDevice(host);
+        }
         const owner = host.ownerSocket;
-        if (!owner || !host.queryRunning) return null;
+        if ((!owner && !canQueue) || !host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
         const deviceCall = async (payload: unknown) => {
+          const queue = (uncertain = false) => {
+            if (!canQueue || !host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
+            const result = host.reviews!.add(payload as Record<string,unknown>,uncertain);
+            this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Pending device review · ' + result.id.slice(0,8) + '_\n\n'}});
+            return result;
+          };
+          if (canQueue && (host.deferReviews || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
           const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);
           if (review || args.action === 'read') {
             const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
           }
-          const result = await this.bridgeCallback(host, 'mobileVault', payload);
+          const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true } : payload);
+          if (canQueue && (!result || (result as {status?:string}).status === 'defer')) return queue(!result);
           if (!result && host.queryRunning && host.ownerSocket === owner) {
             this.emit(host, { k: 'chunk', chunk: { type: 'error', content: 'No device response. Check the note before retrying.' } });
           }
@@ -538,11 +577,12 @@ export class PocketCodexServer {
           if (args.action === 'read') {
             const result = await deviceCall(request);
             if (owner !== host.ownerSocket || !host.queryRunning) return null;
+            host.reviews?.remember(result);
             return await stageDeviceFile(workspace, result, host.stagedFiles);
           }
           if (args.action !== 'deliver' && args.action !== 'edit_file') return deviceCall(request);
           const payload = await prepareDelivery(workspace, args.filename);
-          if (host.ownerSocket !== owner || !host.queryRunning) return null;
+          if ((!canQueue && host.ownerSocket !== owner) || !host.queryRunning) return null;
           return deviceCall({
             ...payload, action: args.action, path: args.path, revision: args.revision, folder: args.folder,
           });
@@ -555,7 +595,7 @@ export class PocketCodexServer {
         backgroundDeadline: () => host.grant?.backgroundDeadline,
         takeFullAccess: threadId => {
           if (host.grant) {
-            if (!host.queryRunning || (!host.ownerSocket && !host.grant.turnMinutes) || this.hosts.get(host.runtimeId) !== host) {
+            if (!host.queryRunning || (!host.ownerSocket && !host.grant.background) || this.hosts.get(host.runtimeId) !== host) {
               throw new Error('Authorization ended.');
             }
             host.grant.bindThread(threadId);
@@ -588,12 +628,13 @@ export class PocketCodexServer {
   private rpcRuntimeAttach(socket: WebSocket, params: RuntimeAttachParams): unknown {
     const host = this.hosts.get(params.runtimeId);
     if (!host) return { found: false };
-    if (host.grant && (!host.grant.turnMinutes || host.grant.id !== params.sessionGrant ||
+    if (host.grant && (!host.grant.background || host.grant.id !== params.sessionGrant ||
         (!host.queryRunning && !host.replayOnly))) throw new Error('Background turn unavailable.');
 
     host.proof?.close();
     host.proof = undefined;
     host.ownerSocket = socket;
+    host.reconnectWaiters?.forEach(wake => wake());
     host.lastSeen = Date.now();
     for (const entry of host.buffer) {
       if (entry.seq > params.fromSeq) {
@@ -645,6 +686,7 @@ export class PocketCodexServer {
 
   private stopFullAccess(host: RuntimeHost): void {
     if (!this.hosts.delete(host.runtimeId)) return;
+    host.reconnectWaiters?.forEach(wake => wake());
     host.grant?.close();
     host.proof?.close();
     if (host.queryRunning || host.unlocking) {
@@ -696,6 +738,8 @@ export class PocketCodexServer {
       host.runtime.syncConversationState(params.conversation ?? null, params.externalContextPaths);
     }
 
+    host.reviews?.remember(null);
+    host.deferReviews = params.deferReviews === true;
     host.queryRunning = true;
     host.activeQueryGrant = params.sessionGrant;
     host.buffer = [];
@@ -721,8 +765,9 @@ export class PocketCodexServer {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });
       } finally {
         host.queryRunning = false;
+        host.reconnectWaiters?.forEach(wake => wake());
         host.activeQueryGrant = undefined;
-        if (host.grant?.turnMinutes && this.hosts.get(host.runtimeId) === host) {
+        if (host.grant?.background && this.hosts.get(host.runtimeId) === host) {
           // Keep only the completed event stream available to a reconnecting client.
           host.grant.close();
           host.replayOnly = true;
@@ -804,6 +849,16 @@ export class PocketCodexServer {
 
     runtime.onReadyStateChange((ready) => {
       this.sendEvent(host, 'ready', ready);
+    });
+  }
+
+  private waitForDevice(host: RuntimeHost): Promise<void> {
+    const waiters = host.reconnectWaiters ??= new Set();
+    return new Promise(resolve => {
+      const wake = () => { clearTimeout(timer); waiters.delete(wake); resolve(); };
+      const timer = setTimeout(wake, CALLBACK_TIMEOUT_MS);
+      timer.unref();
+      waiters.add(wake);
     });
   }
 

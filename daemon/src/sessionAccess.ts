@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
-import { turnLimits } from '../../src/remote/AccessActions';
+import { accessDeadline, type AccessTiming, turnLimits } from '../../src/remote/AccessActions';
 import { startProof } from './access';
 
 function identity(path: string) {
@@ -51,9 +51,14 @@ export class SessionGrant {
   private timer?: NodeJS.Timeout;
   private closed = false;
   private consumed = false;
+  private timing?: AccessTiming;
 
   constructor(private session: string | null, private socket: string,
-    private revoke: () => void, private expires = Date.now() + 900_000, readonly turnMinutes?: number) {
+    private revoke: () => void, private expires = Date.now() + 900_000, readonly turnMinutes?: number, timing?: AccessTiming) {
+    if (timing) {
+      this.expires = accessDeadline(timing);
+      this.timing = timing;
+    }
     if (turnMinutes !== undefined) {
       if (!turnLimits.some(minutes => minutes === turnMinutes)) throw new Error('Invalid turn duration.');
       this.expires = Date.now() + turnMinutes * 60_000;
@@ -68,8 +73,25 @@ export class SessionGrant {
     this.timer.unref();
   }
 
+  get background() { return !!this.turnMinutes || this.timing?.scope === 'turn'; }
+
+  details() {
+    const unlimited = this.expires === Infinity;
+    return {id: this.id, remaining: unlimited ? 0 : Math.max(0, this.expires - Date.now()),
+      unlimited, background: this.background, timing: this.timing, turnMinutes: this.turnMinutes};
+  }
+
+  changeTiming(id: string, timing: AccessTiming) {
+    this.assertTurn(id, this.session);
+    const deadline = accessDeadline(timing);
+    if (!this.timing || timing.scope !== this.timing.scope) throw new Error('Keep the original grant scope.');
+    this.timing = timing;
+    this.expires = deadline;
+    return this.details();
+  }
+
   get backgroundDeadline() {
-    return this.turnMinutes && !this.closed ? this.expires : undefined;
+    return this.background && !this.closed && Number.isFinite(this.expires) ? this.expires : undefined;
   }
 
   private valid() {
@@ -85,17 +107,18 @@ export class SessionGrant {
   }
 
   extend(id: string) {
-    if (this.turnMinutes) throw new Error('One-turn access cannot be extended.');
+    if (this.turnMinutes || (this.timing && !this.timing.minutes)) throw new Error('Choose a new deadline.');
     this.assertTurn(id, this.session);
-    this.expires = Date.now() + 900_000;
-    return {id: this.id, remaining: 900_000};
+    const remaining = (this.timing?.minutes ?? 15) * 60_000;
+    this.expires = Date.now() + remaining;
+    return { ...this.details(), remaining };
   }
 
   bindThread(threadId: string) {
     if (this.consumed || !threadId || !this.valid() || (this.session && this.session !== threadId)) {
       throw new Error('The authorized conversation changed.');
     }
-    this.consumed = !!this.turnMinutes;
+    this.consumed = this.background;
     this.session = threadId;
   }
 

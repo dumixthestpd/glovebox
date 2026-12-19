@@ -2,6 +2,7 @@ import { visible } from '../../../remote/attachment';
 import type { CodexDynamicToolRegistry } from './CodexDynamicToolRegistry';
 
 export const folderInstructions = [
+  'A queued proposal is pending review on the device. Report it as pending, never as saved. Do not repeat it. Continue independent work. For offline file delivery give an explicit Vault folder. For existing files read the exact path before drafting an edit. Never assume the Mac copy matches the live note.',
   'Create a requested Vault folder with mobile_mkdir, one level at a time. Use mobile_find to confirm parent paths.',
   'Older threads retain their original tool names. If mobile_mkdir is absent, mobile_deliver with filename ending in / requests folder creation on the live device, for example notes/Course/Transcription/. No source file is needed for that call.',
   'To deliver into a Vault folder with a filename-only mobile_deliver, pass the full Vault-relative destination as filename. Only its basename is read from the workspace root. Wait for device review. Never substitute a Mac directory.',

@@ -5,7 +5,7 @@ import { basename, join, sep } from 'node:path';
 
 import { validateHostFolder } from './hostManagement';
 
-function privateDir(parent: string, name: string): string {
+export function privateDir(parent: string, name: string): string {
   const dir = join(parent, name);
   try { mkdirSync(dir, { mode: 0o700 }); }
   catch (error) {
