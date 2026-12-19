@@ -156,8 +156,13 @@ export default class PocketCodexPlugin extends Plugin {
         patchSetMaxListenersForElectron();
         await import('./providers');
       } else {
-        const { registerRemoteProviders } = await import('./remote/registration');
+        const { getRemoteClient, registerRemoteProviders } = await import('./remote/registration');
         registerRemoteProviders(this);
+        const connection = getRemoteClient();
+        const resume = () => { if (!document.hidden) connection.checkConnection(); };
+        this.registerDomEvent(document, 'visibilitychange', resume);
+        this.registerDomEvent(window, 'online', resume);
+        this.register(() => connection.close());
         this.remoteMode = true;
         if (typeof document !== 'undefined') document.body?.classList?.add('pocket-codex-mobile');
       }

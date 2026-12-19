@@ -70,6 +70,9 @@ export class RemoteClient {
   private ws: WebSocket | null = null;
   private state: RemoteConnectionState = 'disconnected';
   private helloDone = false;
+  private handshakeTimer: number | null = null;
+  private checking?: WebSocket;
+
   private daemonInfo: DaemonInfo | null = null;
 
   private readonly pendingDisposals = new Map<string, { sessionGrant: string; expires: number }>();
@@ -131,6 +134,23 @@ export class RemoteClient {
     else this.callbackHandlers.delete(runtimeId);
   }
 
+  // A suspended WebView may retain an OPEN socket after the tunnel has disappeared.
+  checkConnection(): void {
+    if (!this.config?.url || this.closedByUser) return;
+    if (this.state !== 'connected') {
+      if (this.state === 'disconnected') void this.ensureConnected().catch(() => undefined);
+      return;
+    }
+    const socket = this.ws;
+    if (!socket || this.checking === socket) return;
+    this.checking = socket;
+    void this.rpc('daemon.status', {}).catch(() => {
+      if (socket === this.ws && !this.closedByUser) this.handleDisconnect();
+    }).finally(() => {
+      if (this.checking === socket) this.checking = undefined;
+    });
+  }
+
   async ensureConnected(): Promise<void> {
     if (this.state === 'connected' && this.helloDone) return;
     if (!this.config?.url) {
@@ -169,7 +189,7 @@ export class RemoteClient {
           this.handleDisconnect();
         }
         reject(new Error(`Remote call ${method} timed out`));
-      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 30_000 : RPC_TIMEOUT_MS);
+      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 30_000 : method === 'daemon.status' ? CONNECT_TIMEOUT_MS : RPC_TIMEOUT_MS);
 
       this.pendingRpcs.set(id, {
         resolve: (result) => {
@@ -215,8 +235,7 @@ export class RemoteClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    this.teardownSocket();
-    this.setState('disconnected');
+    this.handleDisconnect();
   }
 
   // -------------------------------------------------------------------------
@@ -238,8 +257,11 @@ export class RemoteClient {
     }
 
     this.ws = ws;
+    this.handshakeTimer = window.setTimeout(() => {
+      if (ws === this.ws && !this.helloDone) this.handleDisconnect();
+    }, CONNECT_TIMEOUT_MS);
     ws.onopen = () => {
-      if (!this.config) return;
+      if (!this.config || ws !== this.ws) return;
       const hello: ClientMessage = {
         t: 'hello',
         proto: POCKET_CODEX_PROTOCOL_VERSION,
@@ -249,10 +271,10 @@ export class RemoteClient {
       ws.send(JSON.stringify(hello));
     };
     ws.onmessage = (event) => {
-      this.handleMessage(String(event.data));
+      if (ws === this.ws) this.handleMessage(String(event.data));
     };
     ws.onclose = () => {
-      this.handleDisconnect();
+      if (ws === this.ws) this.handleDisconnect();
     };
     ws.onerror = () => {
       // onclose follows; nothing to do here
@@ -269,6 +291,7 @@ export class RemoteClient {
 
     switch (msg.t) {
       case 'hello.ok': {
+        this.clearHandshake();
         this.helloDone = true;
         this.daemonInfo = {
           daemonVersion: msg.daemonVersion,
@@ -363,7 +386,13 @@ export class RemoteClient {
     }, delay);
   }
 
+  private clearHandshake(): void {
+    if (this.handshakeTimer !== null) window.clearTimeout(this.handshakeTimer);
+    this.handshakeTimer = null;
+  }
+
   private teardownSocket(): void {
+    this.clearHandshake();
     this.helloDone = false;
     const ws = this.ws;
     this.ws = null;
