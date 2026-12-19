@@ -371,6 +371,10 @@ export class RemoteChatRuntime implements ChatRuntime {
             break;
           }
           case 'chunk':
+            if (this.app && typeof window !== 'undefined' && ev.chunk.type === 'text' &&
+                ev.chunk.content.startsWith('\n\n_Pending device review · ')) {
+              window.dispatchEvent(new Event('glovebox-reviews'));
+            }
             yield ev.chunk;
             break;
           case 'state':

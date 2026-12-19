@@ -95,6 +95,7 @@ export class MobileVault {
       let applying = false;
       let finished = false;
       let feedback = '';
+      let rejected = false;
       const finish = (status: string) => {
         if (finished) return;
         finished = true;
@@ -120,12 +121,16 @@ export class MobileVault {
         modal.close();
       };
       const timer = window.setTimeout(later, 240000);
-      modal.onClose = () => { if (!applying) finish(feedback ? 'revise' : 'rejected'); };
+      modal.onClose = () => {
+        if (applying || finished) return;
+        const deferred = inline && this.canDefer && !rejected && generation === this.generation;
+        finish(feedback ? 'revise' : deferred ? 'defer' : 'rejected');
+      };
       modal.onOpen = () => {
         const accept = operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
         modal.setTitle(operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
-        actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => modal.close();
+        actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
         const request = actions.createEl('button', { text: 'Request changes' });
         if (this.reviewingPending) {
           request.hidden = comment.hidden = true;

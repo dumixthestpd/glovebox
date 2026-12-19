@@ -550,7 +550,7 @@ export class PocketCodexServer {
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
           const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);
           if (review || args.action === 'read') {
-            const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
+            const step = review ? 'Sending proposal to Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
           }
           const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true } : payload);

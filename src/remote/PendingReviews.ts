@@ -1,5 +1,6 @@
 import { type App, Modal, Notice } from 'obsidian';
 
+import { liveReviews, watchReviews } from '../features/chat/LiveReviews';
 import { checkDelivery, visible, writeAttachment } from './attachment';
 import { MobileVault } from './MobileVault';
 import { deferReviewKey, type PendingItem, type PendingSummary } from './pendingTypes';
@@ -28,27 +29,36 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
   const button = row.createEl('button', {text:'Review', attr:{type:'button','aria-label':'Pending Vault reviews'}});
   let disposed = false;
   let request = 0;
+  let queued = 0;
+  let reviewingSaved = false;
+  const count = () => {
+    const live = liveReviews(app).length;
+    const total = live + queued - (reviewingSaved && live && queued ? 1 : 0);
+    button.textContent = total ? 'Review ' + total : 'Review';
+  };
+  const unwatch = watchReviews(app,count);
+  count();
   const list = async () => {
     const key = ++request;
     const items = await client.rpc<PendingSummary[]>('review.list', {vaultName});
-    if (!disposed && key === request) button.textContent = items.length ? 'Review ' + items.length : 'Review';
+    if (!disposed && key === request) { queued = items.length; count(); }
     return items;
   };
   const refresh = () => {
-    if (!disposed && client.getState() === 'connected' && !doc?.hidden && button.offsetWidth) {
+    if (!disposed && client.getState() === 'connected' && !doc?.hidden) {
       void list().catch(() => undefined);
     }
   };
   const get = (id:string) => client.rpc<PendingItem>('review.get',{vaultName,id});
   const remove = async (id:string) => {
     await client.rpc('review.remove',{vaultName,id});
-    refresh();
+    doc.defaultView?.dispatchEvent(new Event('glovebox-reviews'));
   };
   const exclusive = async (run: () => Promise<void>) => {
     if (busy.has(app)) { new Notice('Finish the current review first.'); return; }
     busy.add(app);
     try { await run(); } catch (error) { message(error); }
-    finally { busy.delete(app); }
+    finally { busy.delete(app); count(); }
   };
 
   const open = async () => {
@@ -127,7 +137,8 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
           throw new Error('Already saved on this device. Check the Vault and discard the proposal.');
         }
         modal.close();
-        const result = await new MobileVault(app).reviewPending(data);
+        reviewingSaved = true;
+        const result = await new MobileVault(app).reviewPending(data).finally(()=>{ reviewingSaved = false; });
         if (result.status === 'applied' || result.status === 'exists') {
           app.saveLocalStorage(receipt, true);
           await remove(item.id);
@@ -150,13 +161,36 @@ export function mountPendingReviews(app: App, row: HTMLElement) {
     }
     modal.open();
   };
-  button.onclick = () => void exclusive(open);
+  button.onclick = () => {
+    const edits = liveReviews(app);
+    if (!edits.length) { void exclusive(open); return; }
+    const modal = new Modal(app);
+    modal.setTitle('Waiting for you · ' + vaultName);
+    const root = modal.contentEl;
+    root.addClass('glovebox-review-queue');
+    for (const edit of edits) {
+      const line = root.createDiv({cls:'glovebox-review-entry'});
+      line.createDiv({text:edit.path});
+      line.createEl('button',{text:'Open edit',cls:'mod-cta'}).onclick = () => {
+        modal.close();
+        void edit.reveal().catch(message);
+      };
+    }
+    if (!busy.has(app)) {
+      root.createEl('button',{text:'Saved for later'}).onclick = () => {
+        modal.close();
+        void exclusive(open);
+      };
+    }
+    modal.open();
+  };
   const unsubscribe = client.onConnectionChange(state => { if (state === 'connected') refresh(); });
   doc?.addEventListener('visibilitychange',refresh);
   doc?.defaultView?.addEventListener?.('glovebox-reviews',refresh);
   refresh();
   return () => {
     disposed = true;
+    unwatch();
     unsubscribe();
     doc?.removeEventListener('visibilitychange', refresh);
     doc?.defaultView?.removeEventListener?.('glovebox-reviews', refresh);

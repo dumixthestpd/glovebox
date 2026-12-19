@@ -3,6 +3,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemir
 import { type App, MarkdownView, Notice, Platform } from 'obsidian';
 
 import { getEditorView } from '../../utils/editor';
+import { registerReview, reviewBounds } from './LiveReviews';
 
 class ReviewWidget extends WidgetType {
   constructor(readonly element: HTMLElement) { super(); }
@@ -33,6 +34,7 @@ export class InlineReview {
   private closed = false;
   private restore = false;
   private watch?: number;
+  private unregister?: () => void;
 
   constructor(private app: App, private path: string, private text: string,
     private start: number, private before: string, private after: string,
@@ -83,36 +85,62 @@ export class InlineReview {
       Decoration.line({ class: 'pocket-codex-review-line' }).range(line.from),
       Decoration.widget({ widget: new ReviewWidget(this.contentEl), block: true, side: 1 }).range(line.to),
     ], true);
-    cm.dispatch({ effects: [show.of(marks), EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 55 })] });
-    // The mobile keyboard can move the editor after the textarea receives focus.
+    const viewport = cm.dom.ownerDocument.defaultView?.visualViewport;
+    const bounds = () => {
+      const box = cm.scrollDOM.getBoundingClientRect();
+      return reviewBounds(box.top,box.bottom,viewport?.offsetTop ?? 0,viewport?.height ?? window.innerHeight);
+    };
     let lastHeight = 0;
     let lastFocus: Element | null = null;
-    this.watch = window.setInterval(() => {
-      const height = cm.scrollDOM.clientHeight;
-      if (height > 0 && height !== lastHeight) {
-        this.contentEl.style.setProperty('--review-available', Math.max(1, height - 14) + 'px');
-      }
+    let alignUntil = 0;
+    const align = () => {
+      if (this.closed || !cm.scrollDOM.clientHeight) return;
+      const {height,top} = bounds();
       const focus = cm.dom.ownerDocument.activeElement;
-      if ((height !== lastHeight || focus !== lastFocus) && focus?.tagName === 'TEXTAREA' && this.contentEl.contains(focus)) {
-        const top = cm.scrollDOM.getBoundingClientRect().top;
+      const editing = focus?.tagName === 'TEXTAREA' && this.contentEl.contains(focus);
+      const resized = height !== lastHeight;
+      if (resized) this.contentEl.style.setProperty('--review-available',height + 'px');
+      if (resized || (editing && focus !== lastFocus) || Date.now() < alignUntil) {
         const panel = this.contentEl.getBoundingClientRect();
-        cm.scrollDOM.scrollTop += panel.top - top - 6;
-        const preview = this.contentEl.querySelector('.pocket-codex-review-body');
-        const change = preview?.querySelector('[aria-current="true"]');
-        if (preview && change) {
-          preview.scrollTop += change.getBoundingClientRect().top - preview.getBoundingClientRect().top;
+        if (panel.height && (panel.bottom > top + height + 1 || panel.top < top - 1)) {
+          cm.scrollDOM.scrollTop += panel.top - top;
         }
       }
       lastHeight = height;
       lastFocus = focus;
+    };
+    const jump = () => {
+      // The widget follows the end of the line. A single wrapped paragraph can be several screens tall.
+      alignUntil = Date.now()+900;
+      cm.dispatch({ effects: EditorView.scrollIntoView(line.to,{y:'start',yMargin:6}) });
+      window.requestAnimationFrame(align);
+    };
+    cm.dispatch({ effects: show.of(marks) });
+    this.unregister = registerReview(this.app,{path:this.path,reveal:async()=>{
+      if (this.closed || view.file !== file) throw new Error('This review has ended.');
+      await workspace.revealLeaf(leaf);
+      if (this.closed) return;
+      if (Platform.isMobile && !workspace.rightSplit.collapsed) {
+        this.restore = true;
+        workspace.rightSplit.collapse();
+      }
+      jump();
+    }});
+    jump();
+    this.watch = window.setInterval(() => {
       if (!cm.dom.isConnected || view.file !== file || file.path !== this.path ||
-        getEditorView(view.editor) !== cm || cm.state.field(field, false) !== marks) this.close();
-    }, 350);
+        getEditorView(view.editor) !== cm || cm.state.field(field, false) !== marks) {
+        this.close();
+        return;
+      }
+      align();
+    }, 200);
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.unregister?.();
     window.clearInterval(this.watch);
     const cm = this.cm;
     try {
