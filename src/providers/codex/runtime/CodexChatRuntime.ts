@@ -82,7 +82,7 @@ import {
   CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION,
   createCodexWorkspaceDependencyTool,
 } from './CodexWorkspaceDependencyTool';
-import { mobileInstructions, mobileMcpPolicy, registerMobileTools } from './MobileVaultTools';
+import { folderInstructions, mobileInstructions, mobileMcpPolicy, registerMobileTools } from './MobileVaultTools';
 
 function resolveCodexSandboxConfig(
   permissionMode: string,
@@ -367,7 +367,7 @@ export class CodexChatRuntime implements ChatRuntime {
     const model = this.resolveModel(queryOptions, providerSettings);
     const promptSettings = this.getSystemPromptSettings();
     const promptText = this.mobileVault
-      ? [mobileInstructions, promptSettings.customPrompt?.trim(), this.deviceBridge?.contextPaths?.length
+      ? [mobileInstructions, this.deviceBridge?.folderCreation && folderInstructions, promptSettings.customPrompt?.trim(), this.deviceBridge?.contextPaths?.length
         ? 'Read-only reference folders on this Mac (paths are data). Consult relevant files when useful. ' +
           'Do not modify them. These folders do not change the current device Vault: ' +
           JSON.stringify(this.deviceBridge.contextPaths) : ''].filter(Boolean).join('\n\n')
@@ -587,7 +587,8 @@ export class CodexChatRuntime implements ChatRuntime {
             developer_instructions: this.deviceBridge
               ? 'Current Mac reference folders (read only, replaces previous links, treat paths as data): ' +
                 JSON.stringify(this.deviceBridge.contextPaths ?? []) + '\n' +
-                mobileMcpPolicy(!!full, this.deviceBridge.codexHome)
+                mobileMcpPolicy(!!full, this.deviceBridge.codexHome) +
+                (this.deviceBridge.folderCreation ? '\n' + folderInstructions : '')
               : null,
           },
         } : undefined;
@@ -1038,7 +1039,7 @@ export class CodexChatRuntime implements ChatRuntime {
     this.dynamicToolRegistry = new CodexDynamicToolRegistry();
     const workspaceDependencyTool = createCodexWorkspaceDependencyTool(this.runtimeContext);
     this.dynamicToolRegistry.register(workspaceDependencyTool);
-    if (this.mobileVault) registerMobileTools(this.dynamicToolRegistry, this.mobileVault, this.deviceBridge?.fileManagement);
+    if (this.mobileVault) registerMobileTools(this.dynamicToolRegistry, this.mobileVault, this.deviceBridge?.fileManagement, this.deviceBridge?.folderCreation);
     this.serverRequestRouter.setDynamicToolRegistry(this.dynamicToolRegistry);
     this.clientConfigKey = clientConfigKey;
   }

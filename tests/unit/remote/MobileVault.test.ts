@@ -365,3 +365,38 @@ describe('reviewed Vault file operations', () => {
     expect(renameFile.mock.calls).toEqual(collision ? [] : [[file, destination]]);
   });
 });
+
+it.each(['Create folder', 'Reject', 'changed'])('reviews a new subfolder on the live device: %s', async decision => {
+  const { Modal } = await import('obsidian');
+  const path = 'notes/Course/Transcription';
+  const folders = new Map([['notes/Course', { path: 'notes/Course' }]]);
+  const createFolder = jest.fn(async () => {
+    const folder = { path };
+    folders.set(path, folder);
+    return folder;
+  });
+  const get = (key: string) => folders.get(key);
+  const device = new MobileVault({ vault: { getName: () => 'Test', getAbstractFileByPath: get,
+    getFolderByPath: get, createFolder } } as unknown as App);
+  const buttons: Record<string, { onclick?: () => void }> = {};
+  const open = jest.spyOn(Modal.prototype, 'open').mockImplementation(function (this: InstanceType<typeof Modal>) {
+    Object.assign(this, {
+      contentEl: { createEl: () => ({}), createDiv: () => ({ querySelectorAll: () => [],
+        createEl: (_: string, args: { text: string }) => (buttons[args.text] = {}) }) },
+      setTitle: jest.fn(), close: () => this.onClose(),
+    });
+    this.onOpen();
+    expect(createFolder).not.toHaveBeenCalled();
+    if (decision === 'changed') folders.delete('notes/Course');
+    buttons[decision === 'Reject' ? decision : 'Create folder'].onclick!();
+  });
+  try {
+    for (const invalid of ['.obsidian', 'notes/../private', 'missing/child', 'notes/Course/ ']) {
+      await expect(device.call({ action: 'mkdir', path: invalid })).resolves.toMatchObject({ ok: false });
+    }
+    expect(open).not.toHaveBeenCalled();
+    const result = await device.call({ action: 'mkdir', path });
+    expect(result).toMatchObject({ status: decision === 'Create folder' ? 'applied' : decision.toLowerCase().replace('reject', 'rejected') });
+    expect(createFolder).toHaveBeenCalledTimes(decision === 'Create folder' ? 1 : 0);
+  } finally { open.mockRestore(); }
+});

@@ -533,7 +533,7 @@ export class RemoteChatRuntime implements ChatRuntime {
 
     this.creating = (async () => {
       const params: RuntimeCreateParams = {
-        ...(this.mobileVault ? { fileManagement: true } : {}),
+        ...(this.mobileVault ? { fileManagement: true, folderCreation: true } : {}),
         ...(selected?.workspacePath ? { workspacePath: selected.workspacePath } : {}),
         ...(selected?.contextPaths.length ? { contextPaths: selected.contextPaths } : {}),
         providerId: this.providerId, mobileVault: !!this.mobileVault, vaultName: this.mobileVault?.vaultName,

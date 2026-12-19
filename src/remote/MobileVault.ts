@@ -11,7 +11,7 @@ type Snapshot = { file: TFile; path: string; revision: string } & ({ text: strin
 
 type Review = {
   inline?: InlineReview;
-  operation?: 'move' | 'trash';
+  operation?: 'move' | 'trash' | 'mkdir';
   target: string;
   generation: number;
   next: string;
@@ -89,7 +89,7 @@ export class MobileVault {
       const timer = window.setTimeout(() => { if (!applying) modal.close(); }, 240000);
       modal.onClose = () => { if (!applying) finish(feedback ? 'revise' : 'rejected'); };
       modal.onOpen = () => {
-        const accept = operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        const accept = operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
         modal.setTitle(operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: 'Reject' }).onclick = () => modal.close();
@@ -286,12 +286,41 @@ export class MobileVault {
     });
   }
 
+  private async createFolder(path: unknown, generation: number) {
+    const { vault } = this.app;
+    if (typeof path !== 'string' || !visible(path) || path.split('/').some(part => part.trim() !== part)) {
+      throw new Error('Use a visible Vault-relative folder path.');
+    }
+    if (vault.getFolderByPath(path)) return { ok: true, status: 'exists', path };
+    const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+    const folder = () => parent ? vault.getFolderByPath(parent) : vault.getRoot();
+    const original = folder();
+    const available = () => original && original === folder() && !vault.getAbstractFileByPath(path);
+    if (!available()) throw new Error('Check the parent directory and choose an unused folder name.');
+    return this.review({
+      operation: 'mkdir', target: path, generation,
+      next: 'Check the requested destination and propose the revised folder.',
+      render: content => {
+        content.createEl('p', { text: 'Vault · ' + vault.getName() });
+        content.createEl('p', { text: 'Create folder · ' + path });
+        return renderReviewActions(content);
+      },
+      apply: async (_, started) => {
+        if (!available()) throw new Error('Destination changed.');
+        started();
+        const created = await vault.createFolder(path);
+        if (created.path !== path || vault.getFolderByPath(path) !== created) throw new Error('Creation unconfirmed.');
+      },
+    });
+  }
+
   async call(raw: unknown): Promise<unknown> {
     try {
       const generation = this.generation;
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
       const { vault, workspace } = this.app;
       if (this.modal) throw new Error('Finish the existing proposal first.');
+      if (action === 'mkdir') return await this.createFolder(path, generation);
       if (action === 'move' || action === 'trash') {
         return await this.organize(action, raw as Record<string, unknown>, generation);
       }
@@ -316,6 +345,8 @@ export class MobileVault {
       if (action === 'find') {
         const key = String(query ?? '').toLowerCase();
         return { ok: true, active: active && visible(active.path) ? active.path : null,
+          folders: vault.getAllFolders?.().filter(f => visible(f.path) && f.path.toLowerCase().includes(key))
+            .slice(0, 40).map(f => f.path),
           paths: vault.getFiles().filter(f => visible(f.path) && f.path.toLowerCase().includes(key))
             .slice(0, 40).map(f => f.path) };
       }

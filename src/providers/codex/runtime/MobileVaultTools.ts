@@ -1,4 +1,11 @@
+import { visible } from '../../../remote/attachment';
 import type { CodexDynamicToolRegistry } from './CodexDynamicToolRegistry';
+
+export const folderInstructions = [
+  'Create a requested Vault folder with mobile_mkdir, one level at a time. Use mobile_find to confirm parent paths.',
+  'Older threads retain their original tool names. If mobile_mkdir is absent, mobile_deliver with filename ending in / requests folder creation on the live device, for example notes/Course/Transcription/. No source file is needed for that call.',
+  'To deliver into a Vault folder with a filename-only mobile_deliver, pass the full Vault-relative destination as filename. Only its basename is read from the workspace root. Wait for device review. Never substitute a Mac directory.',
+].join(' ');
 
 export const mobileInstructions = [
   'For explicit MCP installation requests, use mobile_install_mcp for supported presets. It obtains device confirmation. Default to presets only unless the current turn explicitly allows native Codex registration. Never bypass a declined or uncertain installation.',
@@ -25,7 +32,7 @@ export function mobileMcpPolicy(full: boolean, codexHome?: string): string {
   ].join(' ');
 }
 
-export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (request: unknown) => Promise<unknown>, fileManagement = false): void {
+export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (request: unknown) => Promise<unknown>, fileManagement = false, folderCreation = false): void {
   const add = (action: string, description: string, fields: string[], required: string[]) => {
     registry.register({
       includeInThreadStart: true,
@@ -35,7 +42,19 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
           properties: Object.fromEntries(fields.map(field => [field, { type: 'string' }])) },
       },
       handler: async params => {
-        const result = await call({ ...(params.arguments as object), action }) as { ok?: boolean; status?: string } | null;
+        const args = params.arguments as Record<string, unknown>;
+        let request: unknown = { ...args, action };
+        // A resumed Codex thread can have the original filename-only delivery schema.
+        if (action === 'deliver' && folderCreation && typeof args.filename === 'string' && args.filename.includes('/')) {
+          const slash = args.filename.lastIndexOf('/');
+          const folder = args.filename.slice(0, slash);
+          const filename = args.filename.slice(slash + 1);
+          if (args.folder !== undefined || !visible(folder) || (filename && !visible(filename))) {
+            return { success: false, contentItems: [{ type: 'inputText', text: 'Use one visible Vault-relative destination.' }] };
+          }
+          request = filename ? { action, filename, folder } : { action: 'mkdir', path: folder };
+        }
+        const result = await call(request) as { ok?: boolean; status?: string } | null;
         return { success: result?.ok === true || result?.status === 'revise',
           contentItems: [{ type: 'inputText', text: JSON.stringify(result ?? { error: 'Device disconnected or timed out' }) }] };
       },
@@ -44,6 +63,7 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
   add('install_mcp', 'Request a project MCP with device approval. Presets: zotero, sequential-thinking, openalex, pubchem, calculator. The last three send arguments to a third-party service. Use only public search terms or examples with hosted tools. Only for an explicit user request. Never retry a rejected or uncertain install.', ['preset'], ['preset']);
   const delivery = 'Propose a new file up to 8 MiB from the workspace root. Use a simple filename. Report the returned path. Never auto-retry an uncertain transfer.';
   if (fileManagement) {
+    if (folderCreation) add('mkdir', 'Create one visible folder in an existing Vault directory after device approval. Supply its Vault-relative path.', ['path'], ['path']);
     add('move', 'Propose a reviewed move or rename of the last mobile_read file. Use exact source path and revision and a free destination path in an existing visible Vault folder. Keep the extension. No overwrite.', ['path', 'revision', 'destination'], ['path', 'revision', 'destination']);
     add('trash', 'Only on explicit user request. Move the last mobile_read file to Vault trash after review. For duplicates pass keep with the exact other file path for byte comparison. Never retry rejection or uncertainty.', ['path', 'revision', 'keep'], ['path', 'revision']);
     add('deliver', delivery + ' Supply folder for a specific existing Vault directory, otherwise the device attachment settings apply.', ['filename', 'folder'], ['filename']);

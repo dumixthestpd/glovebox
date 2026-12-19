@@ -41,7 +41,7 @@ it('sends the open device Vault name on runtime creation', async () => {
   });
   await runtime.ensureReady();
   expect(client.rpc).toHaveBeenCalledWith('runtime.create', {
-    providerId: 'codex', mobileVault: true, vaultName: 'Lab notes', fileManagement: true,
+    providerId: 'codex', mobileVault: true, vaultName: 'Lab notes', fileManagement: true, folderCreation: true,
   });
 });
 

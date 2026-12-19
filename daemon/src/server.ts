@@ -491,6 +491,9 @@ export class PocketCodexServer {
       const { codexHome } = scope;
       runtime.setMobileVaultHandler(async request => {
         const args = request as { action: string; filename?: unknown; path?: string; revision?: string; preset?: unknown; folder?: string };
+        if (args.action === 'mkdir' && !(params.fileManagement && params.folderCreation === true)) {
+          return { ok: false, error: 'Update Glovebox on the device to create folders.' };
+        }
         if (params.fileManagement !== true && (['move', 'trash'].includes(args.action) || args.folder !== undefined)) {
           return { ok: false, error: 'Update the device plugin and open a new chat to organize files.' };
         }
@@ -498,7 +501,7 @@ export class PocketCodexServer {
         if (!owner || !host.queryRunning) return null;
         const deviceCall = async (payload: unknown) => {
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
-          const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash'].includes(args.action);
+          const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);
           if (review || args.action === 'read') {
             const step = review ? 'Waiting for review in Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
@@ -539,6 +542,7 @@ export class PocketCodexServer {
         }
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
         fileManagement: params.fileManagement === true,
+        folderCreation: params.fileManagement === true && params.folderCreation === true,
         takeFullAccess: threadId => {
           if (host.grant) {
             if (!host.queryRunning || !host.ownerSocket || this.hosts.get(host.runtimeId) !== host) {

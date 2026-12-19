@@ -162,6 +162,7 @@ export type ServerMessage =
 
 export interface RuntimeCreateParams {
   fileManagement?: boolean;
+  folderCreation?: boolean;
   workspacePath?: string;
   contextPaths?: string[];
   vaultName?: string;
