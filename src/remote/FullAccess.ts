@@ -1,24 +1,36 @@
 import { client, ready } from '@serenity-kit/opaque';
 import { type App, Modal } from 'obsidian';
 
-import { type AccessAction, type AccessResult, describeAction } from './AccessActions';
+import { type AccessAction, type AccessResult, describeAction, turnLimits } from './AccessActions';
 import type { RemoteClient } from './RemoteClient';
 
 export function fullAccessPrompt(text: string): boolean {
   return text.startsWith('@full ');
 }
 
-type Approved = {id: string; remaining: number};
+type Approved = {id: string; remaining: number; turnMinutes?: number};
 
 export async function authorize(app: App, remote: RemoteClient, action: AccessAction): Promise<Approved> {
-  const status = await remote.rpc<{passkeys:boolean}>('access.status', {});
+  const status = await remote.rpc<{passkeys:boolean; backgroundTurn?:boolean}>('access.status', {});
   if (action.kind === 'register' && !status.passkeys) throw new Error('Set up private HTTPS on the Mac first.');
   const password = await new Promise<string | null>((resolve, reject) => {
     const modal = new Modal(app);
     let submitted = false;
     modal.titleEl.setText(action.kind === 'session' ? 'Unlock full access' :
       action.kind === 'folders' ? 'Approve a Mac folder' : 'Register a passkey');
-    modal.contentEl.createEl('p', {text: describeAction(action)});
+    const details = modal.contentEl.createEl('p', {text: describeAction(action)});
+    if (action.kind === 'session' && status.backgroundTurn) {
+      const select = modal.contentEl.createEl('select', {attr: { 'aria-label': 'Full access duration' }});
+      select.createEl('option', { value: '', text: 'This chat · 15 min' });
+      for (const minutes of turnLimits) {
+        select.createEl('option', { value: String(minutes), text: 'One background turn · ' + minutes + ' min max' });
+      }
+      select.onchange = () => {
+        if (select.value) action.turnMinutes = Number(select.value);
+        else delete action.turnMinutes;
+        details.setText(describeAction(action));
+      };
+    }
     if (action.kind === 'session' && status.passkeys) {
       const key = modal.contentEl.createEl('button', {text:'Use passkey'});
       key.onclick = () => { submitted = true; modal.close(); resolve(null); };

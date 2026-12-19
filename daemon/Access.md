@@ -24,7 +24,17 @@ Use `status` to test the local socket, `revoke` to restart the verifier and clos
 
 Tap **Unlock** in the chat composer. Enter the separate Glovebox password or choose a previously registered passkey. The **Full mm:ss** button shows how long this chat has left. Normal follow-ups share that authorization. Sending messages leaves the deadline unchanged. **Extend** resets it to 15 minutes, including while a turn runs. Expired grants require fresh verification. The `@full ` prefix on the updated client opens the same prompt when locked. Older dev.10 clients retain their single-request behavior.
 
-Tap **Full mm:ss** to lock immediately. **Stop**, disconnect, session or workspace changes and the Mac revoke command also end access. The Mac interrupts the active authorized turn. Completed changes persist and independently launched processes may continue. Each Mac folder approval requires a separate password check, gives two minutes to select one folder and persists the chosen folder grant on the Mac.
+In **This chat** mode, tap **Full mm:ss** to lock immediately. **Stop**, disconnect, session or workspace changes and the Mac revoke command also end access. The Mac interrupts the active authorized turn. Completed changes persist and independently launched processes may continue. Each Mac folder approval requires a separate password check, gives two minutes to select one folder and persists the chosen folder grant on the Mac.
+
+### Background turns
+
+Choose **Unlock → One background turn** and select 30, 60 or 120 minutes before approval. Each authorization applies to one turn. The countdown starts at approval. The access timer cannot be extended. Steer stays within the current turn. A queued follow-up needs its own authorization for Full access.
+
+Once the Mac accepts the turn, it can keep running after a tab switch, screen lock or network loss. Keep the Mac awake and the daemon running. Use **Stop** while connected or revoke access on the Mac. An offline stop cannot reach the Mac until the device reconnects. The deadline ends Glovebox access. Files already written and independently launched processes may remain.
+
+Return to the same running Obsidian instance to receive buffered results. The Mac keeps up to 1,000 recent events and retains completed background results for about 30 minutes. Force-quitting the app or an OS process eviction can lose the live connection. Offline Vault reads and reviews require a connected device. Review pending changes on the device and verify the destination before retrying.
+
+### Host permissions
 
 Full access runs with the host account's file and network permissions. It does not grant macOS administrator rights. It can expose personal files, modify user startup items and change other software running under the same account. Only use trusted builds and trusted Obsidian plugins. A malicious client could capture typed credentials. A compromised user account could replace the installer or application, so this is not isolation from arbitrary code already running as the account owner.
 

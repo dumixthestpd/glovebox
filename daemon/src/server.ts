@@ -77,6 +77,7 @@ interface RuntimeHost {
   lastSeen: number;
   queryRunning: boolean;
   activeQueryGrant?: string;
+  replayOnly?: boolean;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
   lastDeviceTurn?: string;
@@ -253,7 +254,8 @@ export class PocketCodexServer {
         if (host.ownerSocket === socket) {
           host.proof?.close();
           host.proof = undefined;
-          if (host.grant || host.elevated || host.unlocking) this.stopFullAccess(host);
+          if (!((host.queryRunning || host.replayOnly) && host.grant?.turnMinutes) &&
+              (host.grant || host.elevated || host.unlocking)) this.stopFullAccess(host);
           host.ownerSocket = null;
           host.lastSeen = Date.now();
         }
@@ -318,8 +320,9 @@ export class PocketCodexServer {
               host.unlocking || host.proof || host.runtime.getSessionId() !== action.sessionId) {
             throw new Error('Conversation changed. Unlock the active chat again.');
           }
-          host.grant = new SessionGrant(action.sessionId, accessSocket, () => this.stopFullAccess(host));
-          return { id: host.grant.id, remaining: 900_000 };
+          if (host.replayOnly) throw new Error('This turn has finished.');
+          host.grant = new SessionGrant(action.sessionId, accessSocket, () => this.stopFullAccess(host), undefined, action.turnMinutes);
+          return { id: host.grant.id, remaining: (action.turnMinutes ?? 15) * 60_000, turnMinutes: action.turnMinutes };
         });
         this.approvals.set(socket, gate);
       }
@@ -327,14 +330,20 @@ export class PocketCodexServer {
     }
     if (method.startsWith('runtime.') && method !== 'runtime.create') {
       const host = this.hosts.get((params as { runtimeId: string }).runtimeId);
-      if (host?.grant && !['runtime.query','runtime.dispose','runtime.call','runtime.extend','runtime.lock'].includes(method)) {
+      if (host?.replayOnly && method !== 'runtime.attach' && method !== 'runtime.dispose') {
+        throw new Error('This turn has finished.');
+      }
+      const attachingTurn = method === 'runtime.attach' && host?.grant?.turnMinutes;
+      if (host?.grant && !attachingTurn && !['runtime.query','runtime.dispose','runtime.call','runtime.extend','runtime.lock'].includes(method)) {
         throw new Error('Lock this chat before changing the connection.');
       }
       if ((host?.elevated || host?.unlocking) && method !== 'runtime.dispose') {
         throw new Error('Finish or stop the authorized turn first.');
       }
+      const disposingTurn = method === 'runtime.dispose' && host?.grant?.turnMinutes &&
+        host.grant.id === (params as {sessionGrant?: string}).sessionGrant;
       if (host && (host.clientId !== socketMeta.get(socket)?.clientId ||
-          (method !== 'runtime.attach' && host.ownerSocket !== socket))) {
+          (method !== 'runtime.attach' && !disposingTurn && host.ownerSocket !== socket))) {
         throw new Error('Runtime belongs to another device');
       }
     }
@@ -543,9 +552,10 @@ export class PocketCodexServer {
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
         fileManagement: params.fileManagement === true,
         folderCreation: params.fileManagement === true && params.folderCreation === true,
+        backgroundDeadline: () => host.grant?.backgroundDeadline,
         takeFullAccess: threadId => {
           if (host.grant) {
-            if (!host.queryRunning || !host.ownerSocket || this.hosts.get(host.runtimeId) !== host) {
+            if (!host.queryRunning || (!host.ownerSocket && !host.grant.turnMinutes) || this.hosts.get(host.runtimeId) !== host) {
               throw new Error('Authorization ended.');
             }
             host.grant.bindThread(threadId);
@@ -578,6 +588,8 @@ export class PocketCodexServer {
   private rpcRuntimeAttach(socket: WebSocket, params: RuntimeAttachParams): unknown {
     const host = this.hosts.get(params.runtimeId);
     if (!host) return { found: false };
+    if (host.grant && (!host.grant.turnMinutes || host.grant.id !== params.sessionGrant ||
+        (!host.queryRunning && !host.replayOnly))) throw new Error('Background turn unavailable.');
 
     host.proof?.close();
     host.proof = undefined;
@@ -590,7 +602,7 @@ export class PocketCodexServer {
     }
     return {
       found: true,
-      state: this.snapshot(host, { consume: false }),
+      state: host.replayOnly ? undefined : this.snapshot(host, { consume: false }),
       queryActive: host.queryRunning,
     };
   }
@@ -710,6 +722,13 @@ export class PocketCodexServer {
       } finally {
         host.queryRunning = false;
         host.activeQueryGrant = undefined;
+        if (host.grant?.turnMinutes && this.hosts.get(host.runtimeId) === host) {
+          // Keep only the completed event stream available to a reconnecting client.
+          host.grant.close();
+          host.replayOnly = true;
+          host.lastSeen = Date.now();
+          void host.runtime.cleanup();
+        }
         if (host.elevated) this.stopFullAccess(host);
         const staged = [...host.stagedFiles];
         host.stagedFiles.clear();
@@ -867,7 +886,7 @@ export class PocketCodexServer {
     const now = Date.now();
     for (const [runtimeId, host] of this.hosts) {
       const orphaned = !host.ownerSocket || host.ownerSocket.readyState !== host.ownerSocket.OPEN;
-      if (orphaned && !host.queryRunning && now - host.lastSeen > ORPHAN_GRACE_MS) {
+      if ((orphaned || host.replayOnly) && !host.queryRunning && now - host.lastSeen > ORPHAN_GRACE_MS) {
         this.hosts.delete(runtimeId);
         try {
           host.runtime.cleanup();

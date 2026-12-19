@@ -145,3 +145,44 @@ it('shows a permission expiry instead of a lost connection when the mobile deadl
   expect(client.notify).toHaveBeenCalledWith({t:'q.cancel',runtimeId:'lease'});
   await stream.return(undefined);
 });
+
+it.each([false, true])('reattaches a background turn and revokes Full (lost acknowledgement: %s)', async lost => {
+  let connection!: (state: string) => void;
+  let deliver!: (seq: number, ev: QueryEvent) => void;
+  let signal!: () => void;
+  const started = new Promise<void>(ok => { signal = ok; });
+  const client = {
+    getState: () => 'disconnected',
+    onConnectionChange: (fn: typeof connection) => { connection = fn; },
+    setQueryEventHandler: (_: string, handler: typeof deliver) => { deliver = handler; },
+    setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+    rpc: jest.fn(async (method: string) => {
+      if (method === 'runtime.create') return { runtimeId: 'lease', mobileVault: true, state: {} };
+      if (method === 'runtime.query') {
+        signal();
+        if (lost) throw new Error('connection lost');
+      }
+      if (method === 'runtime.attach') {
+        deliver(1, { k: 'chunk', chunk: { type: 'text', content: 'finished' } });
+        deliver(2, { k: 'end' });
+        return { found: true };
+      }
+      return {};
+    }),
+  };
+  const runtime = new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never,
+    mobileVault:{vaultName:'Lab',call:jest.fn(),cancel:jest.fn()}});
+  Object.assign(runtime, {grant:{id:'token',expires:Date.now()+10000,turnMinutes:60}});
+  const updates = jest.fn();
+  runtime.onAccessChange(updates);
+  const stream = runtime.query(runtime.prepareTurn({text:'run'} as never));
+  const pending = stream.next();
+  await started;
+  connection('disconnected');
+  await Promise.resolve();
+  await runtime.reattach();
+  expect(client.rpc).toHaveBeenCalledWith('runtime.attach', {runtimeId:'lease', fromSeq:0, sessionGrant:'token'});
+  expect((await pending).value).toMatchObject({content:'finished'});
+  expect((await stream.next()).done).toBe(true);
+  expect(updates).toHaveBeenLastCalledWith(0, false);
+});

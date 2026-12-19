@@ -27,6 +27,7 @@ export interface HostWorkspace {
 export interface DeviceBridge {
   fileManagement?: boolean;
   folderCreation?: boolean;
+  backgroundDeadline?: () => number | undefined;
   takeFullAccess?: (threadId: string) => boolean;
   contextPaths?: string[];
   codexHome?: string;
@@ -40,7 +41,8 @@ export interface DeviceBridge {
 
 export interface ChatRuntime {
   bindWorkspace?(source: () => HostWorkspace): void;
-  onAccessChange?(listener: (expires: number) => void): () => void;
+  isBackgroundTurn?(): boolean;
+  onAccessChange?(listener: (expires: number, background: boolean) => void): () => void;
   unlockAccess?(): Promise<void>;
   extendAccess?(): Promise<void>;
   lockAccess?(): void;

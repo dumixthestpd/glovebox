@@ -22,7 +22,7 @@ function createRuntime(full = true) {
       prompt: 'change', request: { text: 'change' }, mcpMentions: [],
     }],
   });
-  return { call, host, grant, runtime };
+  return { call, host, grant, runtime, server };
 }
 
 it('steers the active authorized query with the same grant and thread, without extending access', async () => {
@@ -62,4 +62,18 @@ it('rejects stale grants, changed threads and revoked access before steering', a
   grant.assertTurn.mockImplementation(() => { throw new Error('revoked'); });
   await expect(call()).rejects.toThrow('revoked');
   expect(runtime.steer).not.toHaveBeenCalled();
+});
+
+it('requires the same turn token to reconnect and replays only unseen events', () => {
+  const { host, server } = createRuntime();
+  Object.assign(host, { ownerSocket: null, grant: { id: 'token', turnMinutes: 60 },
+    buffer: [{seq: 1, ev: { k: 'accepted' }}, {seq: 2, ev: { k: 'end' }}], replayOnly: true });
+  const socket = { OPEN: 1, readyState: 1, send: jest.fn() };
+  const attach = (sessionGrant?: string) => server['rpcRuntimeAttach'](socket as never,
+    {runtimeId: 'test', fromSeq: 1, sessionGrant});
+  expect(() => attach()).toThrow();
+  expect(() => attach('wrong')).toThrow();
+  expect(socket.send).not.toHaveBeenCalled();
+  expect(attach('token')).toMatchObject({ found: true });
+  expect(socket.send).toHaveBeenCalledTimes(1);
 });

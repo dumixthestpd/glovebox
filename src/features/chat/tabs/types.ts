@@ -155,7 +155,7 @@ export interface TabDOMElements {
 
   /** Nav row for tab badges and header icons (above input wrapper). */
   navRowEl: HTMLElement;
-  renderAccess?: (expires: number) => void;
+  renderAccess?: (expires: number, background: boolean) => void;
 
   /** Composer-owned context tray container inside the input wrapper. */
   contextRowEl: HTMLElement;

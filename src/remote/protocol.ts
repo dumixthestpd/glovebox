@@ -178,6 +178,7 @@ export interface RuntimeCreateResult {
 }
 
 export interface RuntimeAttachParams {
+  sessionGrant?: string;
   runtimeId: string;
   /** Last query-event sequence number the client saw; server replays from seq+1. */
   fromSeq: number;

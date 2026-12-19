@@ -21,7 +21,9 @@ npm run build:daemon
 
 ## Optional full access on macOS
 
-[Enroll the Mac verifier](daemon/Access.md), then tap **Unlock** in the mobile composer. Authenticate once for the active chat. Ordinary messages share the same 15-minute window. **Extend** resets the timer to 15 minutes. Tap **Full mm:ss** to return to the restricted workspace. Stopping a turn, disconnecting or switching chats also ends the grant. The optional private passkey page uses the system browser. Keep credentials out of chat.
+[Enroll the Mac verifier](daemon/Access.md), then tap **Unlock** in the mobile composer. Leave **This chat** selected for interactive work. Authenticate once for the active chat. Ordinary messages share the same 15-minute window. **Extend** resets the timer to 15 minutes. Tap **Full mm:ss** to return to the restricted workspace. Stopping a turn, disconnecting or switching chats also ends the grant. The optional private passkey page uses the system browser. Keep credentials out of chat.
+
+For a longer task, select **One background turn** before authenticating. Choose a 30, 60 or 120 minute limit from approval. The Mac can finish that turn while the device is disconnected or another tab is open. Access ends when the turn finishes, you stop it, the deadline passes or the Mac revokes it. The next message runs with workspace permissions. See [Background turns and reconnect limits](daemon/Access.md#background-turns).
 
 ## Chat tabs and split view
 
@@ -58,7 +60,7 @@ Use the arrows to jump between changes. The header shows the line and change num
 
 ## Vault workspaces on the Mac
 
-Development build 0.1.0-dev.13 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.14 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 

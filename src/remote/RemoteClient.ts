@@ -72,6 +72,7 @@ export class RemoteClient {
   private helloDone = false;
   private daemonInfo: DaemonInfo | null = null;
 
+  private readonly pendingDisposals = new Map<string, { sessionGrant: string; expires: number }>();
   private nextRpcId = 1;
   private pendingRpcs = new Map<number, PendingRpc>();
 
@@ -89,6 +90,7 @@ export class RemoteClient {
   configure(config: RemoteClientConfig): void {
     const changed = !this.config
       || this.config.url !== config.url;
+    if (changed) this.pendingDisposals.clear();
     this.config = config;
     if (changed && this.ws) {
       this.teardownSocket();
@@ -162,6 +164,10 @@ export class RemoteClient {
     return new Promise<TResult>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pendingRpcs.delete(id);
+        if ((method === 'runtime.query' || method === 'runtime.attach') && this.state === 'connected') {
+          // Reconnect to reconcile an uncertain acknowledgement without running a second turn.
+          this.handleDisconnect();
+        }
         reject(new Error(`Remote call ${method} timed out`));
       }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : RPC_TIMEOUT_MS);
 
@@ -177,6 +183,25 @@ export class RemoteClient {
       });
       this.send(msg);
     });
+  }
+
+  // A tab may close while offline. Keep the cancellation in the shared client
+  // until the same daemon acknowledges it, without retaining the tab or its text.
+  disposeBackground(runtimeId: string, sessionGrant: string, expires: number) {
+    this.pendingDisposals.set(runtimeId, { sessionGrant, expires });
+    if (this.state === 'connected') this.flushDisposals();
+  }
+
+  private flushDisposals() {
+    for (const [runtimeId, entry] of this.pendingDisposals) {
+      if (entry.expires <= Date.now()) {
+        this.pendingDisposals.delete(runtimeId);
+        continue;
+      }
+      void this.rpc('runtime.dispose', { runtimeId, sessionGrant: entry.sessionGrant })
+        .then(() => this.pendingDisposals.delete(runtimeId))
+        .catch(() => { /* retry on the next handshake */ });
+    }
   }
 
   /** Fire-and-forget message (e.g. q.cancel). */
@@ -254,6 +279,7 @@ export class RemoteClient {
         const wasReconnect = this.reconnectAttempt > 0;
         this.reconnectAttempt = 0;
         this.setState('connected');
+        this.flushDisposals();
         for (const waiter of this.connectWaiters.splice(0)) waiter.resolve();
         if (wasReconnect) this.onReconnected?.();
         break;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
+import { turnLimits } from '../../src/remote/AccessActions';
 import { startProof } from './access';
 
 function identity(path: string) {
@@ -49,9 +50,14 @@ export class SessionGrant {
   private readonly verifier: string;
   private timer?: NodeJS.Timeout;
   private closed = false;
+  private consumed = false;
 
   constructor(private session: string | null, private socket: string,
-    private revoke: () => void, private expires = Date.now() + 900_000) {
+    private revoke: () => void, private expires = Date.now() + 900_000, readonly turnMinutes?: number) {
+    if (turnMinutes !== undefined) {
+      if (!turnLimits.some(minutes => minutes === turnMinutes)) throw new Error('Invalid turn duration.');
+      this.expires = Date.now() + turnMinutes * 60_000;
+    }
     this.verifier = identity(socket);
     this.timer = setInterval(() => {
       if (!this.valid()) {
@@ -60,6 +66,10 @@ export class SessionGrant {
       }
     }, 1000);
     this.timer.unref();
+  }
+
+  get backgroundDeadline() {
+    return this.turnMinutes && !this.closed ? this.expires : undefined;
   }
 
   private valid() {
@@ -75,15 +85,17 @@ export class SessionGrant {
   }
 
   extend(id: string) {
+    if (this.turnMinutes) throw new Error('One-turn access cannot be extended.');
     this.assertTurn(id, this.session);
     this.expires = Date.now() + 900_000;
     return {id: this.id, remaining: 900_000};
   }
 
   bindThread(threadId: string) {
-    if (!threadId || !this.valid() || (this.session && this.session !== threadId)) {
+    if (this.consumed || !threadId || !this.valid() || (this.session && this.session !== threadId)) {
       throw new Error('The authorized conversation changed.');
     }
+    this.consumed = !!this.turnMinutes;
     this.session = threadId;
   }
 

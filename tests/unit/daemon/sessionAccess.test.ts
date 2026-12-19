@@ -72,6 +72,27 @@ test('messages do not renew the lease, explicit renewal works only before expiry
     expect(() => grant.extend(grant.id)).toThrow();
   } finally { grant.close(); clock.mockRestore(); }
 });
+test('one-turn access binds once, cannot extend and expires at the selected limit', () => {
+  const now = jest.spyOn(Date, 'now');
+  const start = Date.now();
+  now.mockReturnValue(start);
+  const grant = new SessionGrant(null, socket, jest.fn(), undefined, 30);
+  try {
+    grant.assertTurn(grant.id, null);
+    grant.bindThread('only');
+    expect(() => grant.bindThread('only')).toThrow();
+    expect(() => grant.extend(grant.id)).toThrow();
+    now.mockReturnValue(start + 20 * 60_000);
+    grant.assertTurn(grant.id, 'only');
+    now.mockReturnValue(start + 30 * 60_000);
+    expect(() => grant.assertTurn(grant.id, 'only')).toThrow();
+  } finally { grant.close(); now.mockRestore(); }
+});
+
+test.each([0, -1, 999, NaN])('rejects unapproved turn duration %s', minutes => {
+  expect(() => new SessionGrant(null, socket, jest.fn(), undefined, minutes)).toThrow();
+});
+
 test('taking the verifier offline revokes the session grant', async () => {
   const revoke = jest.fn();
   const grant = new SessionGrant('s', socket, revoke);

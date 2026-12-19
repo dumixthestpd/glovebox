@@ -658,16 +658,25 @@ export function createTab(options: TabCreateOptions): TabData {
       attr:{type:'button', 'aria-label':'Extend full access to 15 minutes'}});
     extend.hidden = true;
     let expires = 0;
+    let background = false;
     let timer: number | undefined;
     const tick = () => {
       const left = Math.max(0, Math.ceil((expires - Date.now()) / 1000));
-      if (expires && !left) { tab.service?.lockAccess?.(); return; }
-      access.textContent = left ? 'Full ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0') : 'Unlock';
+      if (expires && !left) {
+        if (background && tab.service?.isBackgroundTurn?.()) {
+          access.textContent = 'Checking turn…';
+          return;
+        }
+        tab.service?.lockAccess?.();
+        return;
+      }
+      access.textContent = left ? (background ? 'Turn ' : 'Full ') + Math.floor(left / 60) + ':' + String(left % 60).padStart(2,'0') : 'Unlock';
       access.setAttribute('aria-label', left ? 'Return to workspace permissions' : 'Unlock full Mac access for this chat');
       access.setAttribute('aria-pressed', String(!!left));
-      extend.hidden = !left;
+      extend.hidden = !left || background;
     };
-    dom.renderAccess = value => {
+    dom.renderAccess = (value, oneTurn) => {
+      background = oneTurn;
       expires = value;
       window.clearInterval(timer);
       if (value) timer = window.setInterval(tick, 1000);
@@ -832,7 +841,7 @@ export async function initializeTabService(
     service = runtime;
     if (Platform?.isDesktopApp === false) {
       runtime.bindWorkspace?.(() => WorkspaceSelection.forVault(plugin.app).value);
-      const unsubscribe = runtime.onAccessChange?.(expiry => tab.dom.renderAccess?.(expiry));
+      const unsubscribe = runtime.onAccessChange?.((expiry, background) => tab.dom.renderAccess?.(expiry, background));
       if (unsubscribe) tab.dom.eventCleanups.push(unsubscribe);
     }
     unsubscribeReadyState = runtime.onReadyStateChange(() => {});
@@ -1870,7 +1879,7 @@ export function activateTab(tab: TabData): void {
  * Deactivates a tab (hides it and stops services).
  */
 export function deactivateTab(tab: TabData): void {
-  tab.service?.lockAccess?.();
+  if (!tab.service?.isBackgroundTurn?.()) tab.service?.lockAccess?.();
   tab.dom.contentEl.addClass('pocket-codex-hidden');
   tab.controllers.selectionController?.stop();
   tab.controllers.browserSelectionController?.stop();
