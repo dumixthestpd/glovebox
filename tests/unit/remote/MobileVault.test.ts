@@ -473,3 +473,31 @@ it('keeps a saved proposal manual in Full and rechecks Read at approval time', a
     expect(createBinary).not.toHaveBeenCalled();
   } finally {open.mockRestore();}
 });
+
+it('asks for revisions of saved drafts with the current edit and never writes the file', async () => {
+  const { Modal } = await import('obsidian');
+  const file = {path:'Lesson.md'};
+  const process = jest.fn();
+  const device = new MobileVault({workspace:{getActiveFile:()=>file,getLeavesOfType:()=>[]},
+    vault:{getFileByPath:()=>file,read:async ()=>'abc',process}} as unknown as App);
+  const inputs: {value:string}[] = [];
+  const buttons: Record<string,{onclick?:()=>void}> = {};
+  const revise = jest.fn(()=>true);
+  const open=jest.spyOn(Modal.prototype,'open').mockImplementation(function(this:InstanceType<typeof Modal>){
+    Object.assign(this,{setTitle:jest.fn(),close:()=>this.onClose(),contentEl:{
+      addClass:jest.fn(),createEl:(tag:string)=>{const el={value:''}; if(tag==='textarea') inputs.push(el); return el;},
+      createDiv:()=>({createSpan:jest.fn(),createEl:(_:string,args:{text:string})=>(buttons[args.text]={})}),
+    }});
+    this.onOpen();
+    inputs[0].value='edited';
+    inputs[1].value='Use amber';
+    buttons['Request changes'].onclick!();
+  });
+  try {
+    const result=await device.reviewPending({payload:{action:'replace',path:file.path,before:'abc',after:'green'},
+      digest:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',uncertain:false},'draft',()=>'write',revise);
+    expect(result.status).toBe('revise');
+    expect(revise).toHaveBeenCalledWith('Use amber','edited');
+    expect(process).not.toHaveBeenCalled();
+  } finally {open.mockRestore();}
+});

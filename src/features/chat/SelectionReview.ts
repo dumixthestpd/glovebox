@@ -143,8 +143,8 @@ export function renderReviewFields(
   input.value = replacement;
   input.rows = 7;
   const controls = renderReviewActions(contentEl);
-  const update = inline ? inlineControls(contentEl, path, preview, input, controls.feedback) : undefined;
   const base = original.replace(/\r\n?/g, '\n');
+  const update = inline ? inlineControls(contentEl, path, preview, input, controls.feedback, base) : undefined;
   const refresh = () => {
     preview.textContent = '';
     const anchors: HTMLElement[] = [];

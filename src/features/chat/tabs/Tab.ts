@@ -666,7 +666,23 @@ export function createTab(options: TabCreateOptions): TabData {
     const vaultAccess = mountVaultAccess(plugin.app,row,tab,()=>state.isStreaming || state.isCreatingConversation);
     resetVault = vaultAccess.reset;
     dom.eventCleanups.push(vaultAccess.dispose);
-    dom.eventCleanups.push(mountPendingReviews(plugin.app, row,()=>vaultMode(tab)));
+    dom.eventCleanups.push(mountPendingReviews(plugin.app, row,()=>vaultMode(tab), {
+      id:()=>tab.conversationId,
+      send:content=>{
+        const input = tab.controllers.inputController;
+        if (!input || !contentEl.isConnected || contentEl.classList.contains('pocket-codex-hidden') ||
+          state.isStreaming || state.isCreatingConversation || state.isSwitchingConversation) {
+          new Notice('Return to the idle chat that opened this review, then retry.');
+          return false;
+        }
+        void input.sendMessage({content,images:[],editorContextOverride:null,
+          browserContextOverride:null,canvasContextOverride:null}).catch(()=>new Notice('Could not send. The original draft is still pending.'));
+        plugin.app.workspace.iterateAllLeaves(leaf=>{
+          if (leaf.view.containerEl.contains(contentEl)) void plugin.app.workspace.revealLeaf(leaf);
+        });
+        return true;
+      },
+    }));
     const access = row.createEl('button', {cls:'pocket-codex-access-toggle', text:'Unlock', attr:{type:'button'}});
     const extend = row.createEl('button', {cls:'pocket-codex-access-extend', text:'Extend',
       attr:{type:'button', 'aria-label':'Reset the original duration from now'}});

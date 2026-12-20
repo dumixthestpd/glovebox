@@ -1,6 +1,6 @@
 // Keep the editor and feedback controls out of the reading path until requested.
 export function inlineControls(root: HTMLElement, path: string, preview: HTMLElement,
-  input: HTMLTextAreaElement, feedback: HTMLTextAreaElement) {
+  input: HTMLTextAreaElement, feedback: HTMLTextAreaElement, original: string) {
   const header = root.createEl('header', { cls: 'pocket-codex-review-heading' });
   root.prepend(header);
   const name = header.createEl('strong', { text: path });
@@ -8,6 +8,16 @@ export function inlineControls(root: HTMLElement, path: string, preview: HTMLEle
   const position = header.createEl('small');
   const previous = header.createEl('button', { text: '↑', attr: { 'aria-label': 'Previous change' } });
   const next = header.createEl('button', { text: '↓', attr: { 'aria-label': 'Next change' } });
+  const revert = header.createEl('button', { text: 'Revert all' });
+  let previousDraft: string | undefined;
+  revert.onclick = () => {
+    if (input.disabled) return;
+    const restoring = previousDraft !== undefined && input.value === original;
+    const draft = input.value;
+    input.value = restoring ? previousDraft! : original;
+    previousDraft = restoring ? undefined : draft;
+    input.dispatchEvent(new Event('input'));
+  };
   const edit = header.createEl('button', { text: 'Edit draft' });
   input.setAttribute('aria-label', 'Proposed replacement');
   feedback.setAttribute('aria-label', 'Feedback for the agent');
@@ -40,6 +50,9 @@ export function inlineControls(root: HTMLElement, path: string, preview: HTMLEle
     }
   };
   return (anchors: HTMLElement[]) => {
+    if (input.value !== original) previousDraft = undefined;
+    revert.textContent = previousDraft === undefined ? 'Revert all' : 'Restore draft';
+    revert.disabled = input.value === original && previousDraft === undefined;
     groups = anchors;
     navigate(Math.min(current, Math.max(0, groups.length - 1)), groups.length > 1);
   };

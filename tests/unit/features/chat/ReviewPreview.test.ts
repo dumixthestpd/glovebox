@@ -83,10 +83,22 @@ test('inline navigation follows separate changed passages and updates after reve
   const { content, preview } = openReview('A\nB\nC', 'X\nB\nZ', true);
   const label = content.querySelector('small')!;
   expect(label.textContent).toBe('L70 · 1 / 2');
-  content.querySelectorAll('header button')[1].dispatchEvent(new MouseEvent('click'));
+  content.querySelectorAll<HTMLButtonElement>('header button')[1].dispatchEvent(new MouseEvent('click'));
   expect(label.textContent).toBe('L72 · 2 / 2');
   expect(preview.querySelector('[aria-current]')?.textContent).toBe('C');
   preview.querySelector('button')!.click();
   expect(label.textContent).toBe('Line 72');
   expect(content.querySelector<HTMLButtonElement>('header button')!.hidden).toBe(true);
+});
+
+test('revert all and restore preserve the current draft including hand edits', () => {
+  const { input, content } = openReview('Original', 'Proposal', true);
+  const revert = Array.from(content.querySelectorAll<HTMLButtonElement>('header button')).find(b=>b.textContent==='Revert all')!;
+  input.value = 'Revised by hand';
+  input.dispatchEvent(new InputEvent('input'));
+  revert.click();
+  expect(input.value).toBe('Original');
+  expect(revert.textContent).toBe('Restore draft');
+  revert.click();
+  expect(input.value).toBe('Revised by hand');
 });

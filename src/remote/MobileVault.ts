@@ -57,7 +57,10 @@ export class MobileVault {
 
   private pendingId?: string;
 
-  async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write') {
+  private revise?: (feedback:string, draft?:string)=>boolean;
+
+  async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write',
+    revise?: (feedback:string, draft?:string)=>boolean) {
     this.pendingId = id;
     const {payload, digest, uncertain} = item;
     const action = String(payload.action);
@@ -77,10 +80,11 @@ export class MobileVault {
       }
       revision = snapshot.revision;
     }
+    this.revise = revise;
     this.reviewingPending = true;
     try {
       return await this.call({...payload, revision},permission) as {ok:boolean; status?:string; error?:string};
-    } finally { this.reviewingPending = false; this.pendingId = undefined; }
+    } finally { this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
   }
 
   constructor(private app: App) {}
@@ -141,7 +145,7 @@ export class MobileVault {
         finish(this.canDefer ? 'defer' : 'rejected');
         modal.close();
       };
-      const timer = window.setTimeout(later, 240000);
+      const timer = this.reviewingPending ? undefined : window.setTimeout(later, 240000);
       modal.onClose = () => {
         if (applying || finished) return;
         const deferred = inline && this.canDefer && !rejected && generation === this.generation;
@@ -154,14 +158,36 @@ export class MobileVault {
         actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
         const request = actions.createEl('button', { text: 'Request changes' });
         if (this.reviewingPending) {
+          const discard = actions.createEl('button', {text:'Discard draft'});
+          discard.onclick = () => {
+            if (applying || finished) return;
+            if (discard.textContent !== 'Confirm discard') {
+              discard.textContent = 'Confirm discard';
+              return;
+            }
+            finish('discard');
+            modal.close();
+          };
+        }
+        if (this.reviewingPending && !this.revise) {
           request.hidden = comment.hidden = true;
           request.remove?.();
-        } else if (this.canDefer) {
+        } else if (!this.reviewingPending && this.canDefer) {
           actions.createEl('button', {text:'Later'}).onclick = later;
         }
         request.onclick = () => {
-          if (showFeedback(comment, request)) return;
+          if (applying || finished) return;
+          if (this.revise && !inline && request.textContent !== 'Send to current chat') {
+            request.textContent = 'Send to current chat';
+            comment.focus();
+            return;
+          }
+          if (showFeedback(comment, request)) {
+            if (this.revise) request.textContent = 'Send to current chat';
+            return;
+          }
           if (!comment.value.trim()) { comment.focus(); return; }
+          if (this.revise && !this.revise(comment.value.trim(), input?.value)) return;
           feedback = comment.value.trim();
           modal.close();
         };
