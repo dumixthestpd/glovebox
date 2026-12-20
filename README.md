@@ -64,7 +64,7 @@ Choose **Vault · Write** in the mobile composer to set access for this chat. Th
 
 Open **Review → Open edit** to return to an active inline proposal. The diff scrolls between the heading and action buttons. **Later** sends the proposal to the Mac queue. Use **Review** to see live edits and queued proposals together or defer future Write proposals. The Mac stores pending proposals per paired client and Vault until saved or discarded. They can include full file contents. Review them after reconnecting. Only new Markdown and text files with explicit destination folders support batch preview. Existing files require a matching source read in that turn and a fresh content check at review. Offline reads still need the device. If a save acknowledgment was lost, check the destination first.
 
-Development build 0.1.0-dev.24 uses the dev.24 Mac daemon for grouped reviews and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.25 uses the dev.25 Mac daemon for grouped reviews and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
@@ -93,7 +93,7 @@ Tap **Voice** and allow microphone access. **Stop** transcribes, **Cancel** stop
 
 **More → Latest recording** keeps one recording, including any partial transcript, per Vault on this device. Opening the composer prunes older recordings. Starting a new recording replaces the previous one when the new audio is stored. You can play, retry, reinsert or delete it. Device storage is outside synced notes.
 
-**More → Vault reviews** groups versions of the same passage and source snapshot under **Earlier drafts**. Use **Resolve in chat** in Write mode to merge a changed source. Requesting changes keeps the previous draft until the replacement is queued or saved.
+**More → Vault reviews** groups versions of the same passage and source snapshot under **Earlier drafts**. Use **Review inline** to compare a changed note. An unchanged, uniquely matched passage can be approved against the current note. For overlapping changes, choose **Request changes**, enter your instructions and tap **Send to current chat**. Requesting changes keeps the previous draft until the replacement is queued or saved.
 
 Ask the agent to list, inspect, revise, archive or restore drafts with `mobile_review`. Read mode permits inspection only. Direct revision replaces the proposed text on its original base. The agent has no approval action. Archive history expires oldest first when the queue needs space (256 entries or 128 MiB per paired Vault).
 

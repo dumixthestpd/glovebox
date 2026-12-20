@@ -200,22 +200,15 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         const prior=earlier.includes(item);
         if (prior) line.addClass('glovebox-earlier');
         const state=alreadySaved ? 'Saved locally' : item.uncertain ? 'Check previous save' :
-          outdated ? 'Source changed' : prior ? 'Earlier version' : revised ? 'Revision requested' :
+          outdated ? 'Note updated' : prior ? 'Earlier version' : revised ? 'Revision requested' :
           item.revisionGroup && earlier.some(old=>old.revisionGroup===item.revisionGroup) ? 'Latest version' : '';
-        const title=name.createEl('strong',{text:item.path.split('/').pop()});
+        const title=name.createEl('strong',{text:item.heading ?? item.path.split('/').pop()});
         title.title=item.path;
         const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':item.action;
         name.createEl('small',{text:[state,action,new Date(item.created).toLocaleString()].filter(Boolean).join(' · ')});
-        if (item.path.includes('/')) name.createEl('small',{text:item.path.slice(0,item.path.lastIndexOf('/'))});
+        if (item.path.includes('/')) name.createEl('small',{text:item.heading ? item.path : item.path.slice(0,item.path.lastIndexOf('/'))});
         const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});
-        if (outdated) buttons.createEl('button',{text:'View draft'}).onclick=()=>void exclusive(async()=>{
-          const data=await get(item.id);
-          if (!line.isConnected || typeof data.payload.after!=='string') return;
-          const old=line.querySelector('pre');
-          if (old) old.remove();
-          else line.createEl('pre',{text:data.payload.after});
-        });
-        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Resolve in chat':'Review'}).onclick = () => void exclusive(async () => {
+        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Review inline':'Review'}).onclick = () => void exclusive(async () => {
           if (mode()==='read') throw new Error('Switch to Write to review saved proposals.');
           const chatId = chat?.id();
           const data = await get(item.id);
@@ -246,10 +239,6 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
               context, 'My feedback:', feedback,
             ].join('\n'),item.id);
           });
-          if (outdated && revise) {
-            revise('Resolve this conflict now. Read the current note, preserve newer edits and submit a fresh proposal. If the changes overlap ambiguously ask me before replacing them.',String(data.payload.after ?? ''));
-            return;
-          }
           const result = await new MobileVault(app).reviewPending(data,item.id,mode,revise);
           if (result.status === 'discard') { await remove(item.id); return; }
           if (result.status === 'revise') {

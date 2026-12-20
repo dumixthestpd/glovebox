@@ -72,6 +72,7 @@ export class PendingReviews {
         if (digest && typeof payload.before==='string' && payload.before) {
           item.revisionGroup=hash(JSON.stringify([item.path,digest,payload.before]));
           item.sourceDigest=digest;
+          item.heading=/^#{1,6}[ \t]+([^\r\n]{1,120})(?:\r?\n|$)/.exec(payload.before)?.[1].trim();
         }
       }
       return item;

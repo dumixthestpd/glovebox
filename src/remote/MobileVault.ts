@@ -9,6 +9,7 @@ import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachm
 import { DeviceRead, parseRead } from './DeviceRead';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
+import { reviewPassage } from './ReviewQueue';
 import type { VaultPermission } from './VaultAccess';
 
 type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
@@ -16,6 +17,7 @@ type Snapshot = { file: TFile; path: string; revision: string } & ({ text: strin
 type Review = {
   permission: VaultPermission;
   replacement?: string;
+  feedbackOnly?: boolean;
   inline?: InlineReview;
   operation?: 'move' | 'trash' | 'mkdir';
   target: string;
@@ -57,6 +59,7 @@ export class MobileVault {
   private generation = 0;
   private canDefer = false;
   private reviewingPending = false;
+  private reviewReason = '';
 
   private pendingId?: string;
 
@@ -79,7 +82,29 @@ export class MobileVault {
       const data = 'bytes' in snapshot ? snapshot.bytes : new TextEncoder().encode(snapshot.text);
       const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
       if (Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest) {
-        throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
+        if (!id || uncertain || action!=='replace' || !('text' in snapshot) || !/\.md$/i.test(snapshot.path) ||
+            typeof payload.before!=='string' || typeof payload.after!=='string') {
+          throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
+        }
+        const {text,path,file}=snapshot;
+        const passage=reviewPassage(text,payload.before);
+        if (passage.kind!=='exact') {
+          const located=passage.kind==='section';
+          const draft=payload.after;
+          const reason=located ? 'Section changed · Current section compared with draft. Request changes to merge.'
+            : 'Passage missing or repeated · Showing original and draft. Choose the location in your feedback.';
+          this.revise=revise;
+          this.reviewingPending=true;
+          try {
+            return await this.review({
+              permission,feedbackOnly:true,target:path,generation:this.generation,next:'Read the current source before revising.',
+              inline:new InlineReview(this.app,path,text,passage.start,passage.base,draft,this.view(file),id,!located),
+              render:content=>renderReviewFields(content,path,passage.base,draft,reason),
+              apply:async()=>{ throw new Error('This comparison requires a new proposal.'); },
+            }) as {ok:boolean;status?:string;error?:string};
+          } finally { this.reviewingPending=false; this.revise=undefined; this.pendingId=undefined; }
+        }
+        this.reviewReason='Note updated · This passage still matches. Review against the current note.';
       }
       revision = snapshot.revision;
     }
@@ -87,7 +112,7 @@ export class MobileVault {
     this.reviewingPending = true;
     try {
       return await this.call({...payload, revision},permission) as {ok:boolean; status?:string; error?:string};
-    } finally { this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
+    } finally { this.reviewReason=''; this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
   }
 
   constructor(private app: App) {}
@@ -101,10 +126,10 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement }: Review): Promise<unknown> {
+  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, feedbackOnly }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     if (permission() === 'read') return {ok:false,status:'read_only',error:'This chat has read-only Vault access.'};
-    if (!this.reviewingPending && permission() === 'full') {
+    if (!feedbackOnly && !this.reviewingPending && permission() === 'full') {
       let attempted = false;
       try {
         await apply(replacement ?? '', () => {
@@ -201,6 +226,7 @@ export class MobileVault {
           feedback = comment.value.trim();
           modal.close();
         };
+        if (feedbackOnly) return;
         actions.createEl('button', { text: accept, cls: operation === 'trash' ? 'mod-warning' : 'mod-cta' }).onclick = async () => {
           if (applying || finished || generation !== this.generation) return;
           applying = true;
@@ -513,7 +539,7 @@ export class MobileVault {
         next: 'Continue this turn. Call mobile_read for this path, then mobile_replace with the revised proposal based on the feedback.',
         inline: /\.md$/i.test(target)
           ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view, this.pendingId) : undefined,
-        render: content => renderReviewFields(content, target, before, after),
+        render: content => renderReviewFields(content, target, before, after, this.reviewReason),
         apply: async (replacement, started) => {
           const verify = (text: string, baseline = snapshot.text) => {
             if (generation !== this.generation || file.path !== target || vault.getFileByPath(target) !== file || text !== baseline) {

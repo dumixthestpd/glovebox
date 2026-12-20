@@ -29,11 +29,12 @@ export function inlineControls(root: HTMLElement, path: string, preview: HTMLEle
     groups[current]?.removeAttribute('aria-current');
     current = index;
     const line = groups[index]?.dataset.line ?? root.dataset.line;
-    root.dataset.reviewLine = line ?? '';
+    root.dataset.reviewLine = root.dataset.unlocated ? '' : line ?? '';
     root.dataset.reviewQuote = groups[index]?.dataset.quote ?? '';
     if (groups.length > 1) groups[index].setAttribute('aria-current', 'true');
     position.textContent = groups.length > 1 ? 'L' + line + ' · ' + (index + 1) + ' / ' + groups.length
       : groups.length ? 'Line ' + line : 'No changes';
+    if (root.dataset.unlocated) position.textContent='Original draft';
     previous.hidden = next.hidden = groups.length < 2;
     if (scroll && groups[index]) {
       const target = groups[index];
@@ -68,13 +69,13 @@ export function showFeedback(feedback: HTMLTextAreaElement, button: HTMLButtonEl
   feedback.hidden = false;
   feedback.focus({ preventScroll: true });
   const accept = button.parentElement?.querySelector<HTMLButtonElement>('.mod-cta');
-  if (accept) {
-    const cancel = accept.parentElement!.createEl('button', {
+  if (button.parentElement) {
+    const cancel = button.parentElement.createEl('button', {
       text: 'Cancel', cls: 'pocket-codex-feedback-cancel',
     });
-    accept.hidden = true;
+    if (accept) accept.hidden = true;
     cancel.onclick = () => {
-      accept.hidden = false;
+      if (accept) accept.hidden = false;
       feedback.hidden = true;
       button.textContent = 'Request changes';
       cancel.remove();

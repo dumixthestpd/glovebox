@@ -38,3 +38,25 @@ export async function staleGroups(app:App,items:PendingSummary[]) {
   }
   return stale;
 }
+
+// Only a verbatim, line-bounded match can be reviewed for saving on a new snapshot.
+export function reviewPassage(text:string,before:string) {
+  const start=text.indexOf(before);
+  const end=start+before.length;
+  if (before && start>=0 && start===text.lastIndexOf(before) &&
+    (!start || text[start-1]==='\n') && (end===text.length || before.endsWith('\n') || /^\r?\n/.test(text.slice(end)))) {
+    return {kind:'exact',start,base:before};
+  }
+  const heading=before.split(/\r?\n/,1)[0].trim();
+  const level=/^(#{1,6})\s/.exec(heading)?.[1].length;
+  if (level) {
+    const headings=Array.from(text.matchAll(/^#{1,6}[ \t]+.*$/gm));
+    const matches=headings.filter(h=>h[0].trim()===heading);
+    if (matches.length===1) {
+      const offset=matches[0].index;
+      const next=headings.find(h=>h.index>offset && !h[0].startsWith('#'.repeat(level+1)));
+      return {kind:'section',start:offset,base:text.slice(offset,next?.index).trimEnd()};
+    }
+  }
+  return {kind:'unlocated',start:0,base:before};
+}

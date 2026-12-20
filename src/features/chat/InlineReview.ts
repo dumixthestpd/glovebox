@@ -42,7 +42,7 @@ export class InlineReview {
 
   constructor(private app: App, private path: string, private text: string,
     private start: number, private before: string, private after: string,
-    private origin?: MarkdownView, private pendingId?: string) {}
+    private origin?: MarkdownView, private pendingId?: string, private unlocated = false) {}
 
   onOpen(): void {}
   onClose(): void {}
@@ -86,8 +86,9 @@ export class InlineReview {
     if (this.restore) workspace.rightSplit.collapse();
     this.contentEl = createDiv({ cls: 'pocket-codex-inline-review' });
     this.contentEl.contentEditable = 'false';
-    const pos = this.start + changedOffset(this.before, this.after);
+    const pos = this.unlocated ? cm.state.selection.main.head : this.start + changedOffset(this.before, this.after);
     const line = cm.state.doc.lineAt(this.text.slice(0, pos).replace(/\r\n/g, '\n').length);
+    if (this.unlocated) this.contentEl.dataset.unlocated='true';
     this.contentEl.dataset.line = String(line.number);
     this.contentEl.dataset.startLine = String(this.text.slice(0, this.start).split('\n').length);
     this.onOpen();
@@ -103,7 +104,7 @@ export class InlineReview {
     const dock = () => {
       if (docked || this.closed) return;
       docked = true;
-      marks = Decoration.set([highlight]);
+      marks = Decoration.set(this.unlocated ? [] : [highlight]);
       cm.dispatch({ effects: show.of(marks) });
       this.contentEl.classList.add('pocket-codex-docked-review');
       cm.dom.appendChild(this.contentEl);

@@ -501,3 +501,31 @@ it('asks for revisions of saved drafts with the current edit and never writes th
     expect(process).not.toHaveBeenCalled();
   } finally {open.mockRestore();}
 });
+
+it('opens an overlapping saved change for feedback only and waits for the actual comment',async()=>{
+  const { Modal }=await import('obsidian');
+  const file={path:'Note.md'};
+  const process=jest.fn(), revise=jest.fn(()=>true);
+  const device=new MobileVault({workspace:{getLeavesOfType:()=>[],getActiveFile:()=>file},
+    vault:{getFileByPath:()=>file,read:async()=>'## Cells\nnew facts',process}} as unknown as App);
+  const buttons:Record<string,{onclick?:()=>void}>={};
+  const inputs:{value:string}[]=[];
+  const open=jest.spyOn(Modal.prototype,'open').mockImplementation(function(this:InstanceType<typeof Modal>){
+    Object.assign(this,{setTitle:jest.fn(),close:()=>this.onClose(),contentEl:{
+      addClass:jest.fn(),createEl:(tag:string)=>{const el={value:''};if(tag==='textarea') inputs.push(el);return el;},
+      createDiv:()=>({createSpan:jest.fn(),createEl:(_:string,args:{text:string})=>(buttons[args.text]={})}),
+    }});
+    this.onOpen();
+    expect(revise).not.toHaveBeenCalled();
+    inputs[1].value='Keep the new facts';
+    buttons['Request changes'].onclick!();
+  });
+  try {
+    const result=await device.reviewPending({payload:{action:'replace',path:file.path,before:'## Cells\nold',after:'short'},
+      digest:'changed',uncertain:false},'review',()=>'write',revise);
+    expect(result.status).toBe('revise');
+    expect(buttons.Accept).toBeUndefined();
+    expect(revise).toHaveBeenCalledWith('Keep the new facts','short',undefined);
+    expect(process).not.toHaveBeenCalled();
+  } finally {open.mockRestore();}
+});
