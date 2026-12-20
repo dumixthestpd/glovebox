@@ -1,4 +1,4 @@
-import { reviewPass, reviewPassage, splitReviews } from '@/remote/ReviewQueue';
+import { ReviewGate, reviewPass, reviewPassage, splitReviews } from '@/remote/ReviewQueue';
 
 test('preserves dependent files and uncertain edits while collapsing prior versions',()=>{
   const item={action:'replace',path:'Lesson.md',batch:false,uncertain:false};
@@ -42,4 +42,21 @@ test('one review pass wraps from the chosen row and skips removed items and new 
   const remaining=['first','fourth','replacement'];
   expect(pass.slice(1).filter(id=>remaining.includes(id))).toEqual(['fourth','first']);
   expect(reviewPass(ids,'history')).toEqual(['history']);
+});
+
+test('opening the list interrupts a slow handoff without unlocking a later save',()=>{
+  const gate=new ReviewGate();
+  const first=gate.begin();
+  expect(first).toBeDefined();
+  expect(gate.pause()).toBe(false);
+  expect(gate.begin()).toBeUndefined();
+  first!.loading=true;
+  expect(gate.pause()).toBe(true);
+  const second=gate.begin()!;
+  expect(gate.owns(first!)).toBe(false);
+  gate.end(first!);
+  expect(gate.owns(second)).toBe(true);
+  expect(gate.pause()).toBe(false);
+  gate.end(second);
+  expect(gate.begin()).toBeDefined();
 });

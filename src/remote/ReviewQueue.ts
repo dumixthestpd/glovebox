@@ -67,3 +67,25 @@ export function reviewPassage(text:string,before:string) {
   }
   return {kind:'unlocated',start:0,base:before};
 }
+
+// Only a read between reviews can be preempted. A late read cannot release a new owner's lock.
+export class ReviewGate {
+  current?: {loading:boolean; label:string};
+
+  begin():ReviewGate['current'] {
+    if (this.current) return;
+    return this.current={loading:false,label:'Review in progress'};
+  }
+
+  owns(task:NonNullable<ReviewGate['current']>) { return this.current===task; }
+
+  end(task:NonNullable<ReviewGate['current']>) {
+    if (this.owns(task)) this.current=undefined;
+  }
+
+  pause() {
+    if (!this.current?.loading) return false;
+    this.current=undefined;
+    return true;
+  }
+}

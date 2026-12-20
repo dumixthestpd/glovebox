@@ -6,10 +6,11 @@ import { checkDelivery, visible, writeAttachment } from './attachment';
 import { MobileVault } from './MobileVault';
 import { deferReviewKey, type PendingItem, type PendingSummary, revisionContext } from './pendingTypes';
 import { getRemoteClient } from './registration';
-import { reviewPass, splitReviews, staleGroups } from './ReviewQueue';
+import { ReviewGate, reviewPass, splitReviews, staleGroups } from './ReviewQueue';
 import type { VaultPermission } from './VaultAccess';
 
-const busy = new WeakSet<App>();
+const gates = new WeakMap<App,ReviewGate>();
+type Task = NonNullable<ReviewGate['current']>;
 
 function message(error: unknown) {
   new Notice(error instanceof Error ? error.message : 'Review unavailable.', 8000);
@@ -29,6 +30,14 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   chat?: { id:()=>string | null | undefined; send:(content:string,id:string)=>boolean }) {
   const doc = row.ownerDocument;
   const client = getRemoteClient();
+  const gate=gates.get(app) ?? new ReviewGate();
+  gates.set(app,gate);
+  const signal=()=>doc.defaultView?.dispatchEvent(new Event('glovebox-review-progress'));
+  const progress=(task:Task,label:string,loading=false)=>{
+    task.label=label;
+    task.loading=loading;
+    signal();
+  };
   const vaultName = app.vault.getName();
   const button = row.createEl('button', {cls:'glovebox-reviews', attr:{type:'button','aria-label':'Pending Vault reviews'}});
   setIcon(button,'list-checks');
@@ -92,14 +101,16 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     changed();
     doc.defaultView?.dispatchEvent(new Event('glovebox-reviews'));
   };
-  const exclusive = async (run: () => Promise<void>) => {
-    if (busy.has(app)) { new Notice('Finish the current review first.'); return; }
-    busy.add(app);
-    try { await run(); } catch (error) { message(error); refresh(); }
-    finally { busy.delete(app); count(); }
+  const exclusive = async (run: (task:Task) => Promise<void>) => {
+    const task=gate.begin();
+    if (!task) { new Notice(gate.current?.label ?? 'Updating reviews…'); return; }
+    signal();
+    try { await run(task); } catch (error) {
+      if (gate.owns(task)) { message(error); refresh(); }
+    } finally { gate.end(task); signal(); count(); }
   };
 
-  const reviewOne = async (item:PendingSummary,data:PendingItem,chatId?:string|null) => {
+  const reviewOne = async (task:Task,item:PendingSummary,data:PendingItem,chatId?:string|null) => {
     const receipt = 'glovebox.saved.' + item.id;
     const revise:Parameters<MobileVault['reviewPending']>[3] = chat && ((feedback,draft,focus)=>{
       if (disposed || chat.id() !== chatId || mode() !== 'write' || app.vault.getName() !== vaultName) {
@@ -125,7 +136,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       return sent;
     });
     const result = await new MobileVault(app).reviewPending(data,item.id,mode,revise);
-    if (result.status === 'discard') { await remove(item.id); return true; }
+    if (result.status === 'discard') { progress(task,'Removing draft…'); await remove(item.id); return true; }
     if (result.status === 'revise') {
       new Notice('Revision requested.');
       return true;
@@ -133,6 +144,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     if (result.status === 'applied' || result.status === 'exists') {
       if (item.revisionGroup) stale.add(item.revisionGroup);
       app.saveLocalStorage(receipt, true);
+      progress(task,'Saved locally · updating the Mac queue…');
       await remove(item.id,true);
       app.saveLocalStorage(receipt, null);
       return true;
@@ -144,6 +156,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
 
   const open = () => {
     if (disposed || render) return;
+    if (gate.pause()) signal();
     const modal = new Modal(app);
     modal.setTitle('Vault reviews · ' + vaultName);
     modal.modalEl.addClass('pocket-codex-review-list');
@@ -157,6 +170,16 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     if (mode()==='read') root.createEl('p',{text:'Read only. Switch to Write to approve saved changes.'});
     const actions = root.createDiv({cls:'pocket-codex-review-tools'});
     const summary = actions.createDiv();
+    const indicator=actions.createDiv({attr:{role:'status'}});
+    const pause=actions.createEl('button',{text:'Cancel loading'});
+    pause.onclick=()=>{ if (gate.pause()) signal(); };
+    const syncProgress=()=>{
+      pause.hidden=!gate.current?.loading;
+      indicator.textContent=gate.current?.label ?? '';
+      indicator.hidden=!gate.current;
+      root.querySelectorAll<HTMLButtonElement>('.pocket-codex-review-buttons button').forEach(b=>{b.disabled=!!gate.current;});
+    };
+    doc.defaultView?.addEventListener('glovebox-review-progress',syncProgress);
     actions.createEl('button',{text:'Refresh'}).onclick = refresh;
     let expanded=false;
     const history=actions.createEl('button',{text:'Earlier versions'});
@@ -270,32 +293,48 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           if (mode()!=='read') buttons.createEl('button',{text:'Return to pending'}).onclick=()=>setAwaiting(item.id,false);
           continue;
         }
-        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Review inline':'Review'}).onclick = () => void exclusive(async () => {
+        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Review inline':'Review'}).onclick = () => void exclusive(async task => {
           const chatId=chat?.id();
           const pass=reviewPass(current.map(entry=>entry.id),item.id);
           let first=true;
           for (const id of pass) {
-            const allowed=()=>!disposed && !doc.hidden && app.vault.getName()===vaultName &&
-              chat?.id()===chatId && mode()!=='read' && (first ? line.isConnected : !render);
+            const allowed=()=>gate.owns(task) && !disposed && !doc.hidden && app.vault.getName()===vaultName &&
+              chat?.id()===chatId && mode()!=='read' && (first ? root.isConnected : !render);
             if (!allowed()) return;
-            let next=item;
-            if (!first) {
-              const fresh=await list();
-              if (!allowed() || liveReviews(app).length) return;
-              const candidate=splitReviews(fresh).current.find(entry=>entry.id===id);
-              if (!candidate || app.loadLocalStorage('glovebox.revision.'+id)) continue;
-              next=candidate;
-            }
             if (app.loadLocalStorage('glovebox.saved.'+id)) continue;
+            const label=first?'Opening review…':'Opening next review…';
+            progress(task,label,true);
+            let notice:Notice|undefined;
+            const hide=()=>{ if (!gate.owns(task)) notice?.hide(); };
+            doc.defaultView?.addEventListener('glovebox-review-progress',hide);
+            const timer=window.setTimeout(()=>{
+              if (!first && gate.owns(task)) notice=new Notice(label+' Open Vault reviews to pause.',0);
+            },350);
+            let next=item;
             let data:PendingItem;
-            try { data=await get(id); }
-            catch (error) {
+            try {
+              if (first) data=await get(id);
+              else {
+                // Fetch together. Staleness badges and note hashing belong to the list UI.
+                const [fresh,payload]=await Promise.all([client.rpc<PendingSummary[]>('review.list',{vaultName}),get(id)]);
+                if (!allowed() || liveReviews(app).length) return;
+                const candidate=splitReviews(fresh).current.find(entry=>entry.id===id);
+                if (!candidate || app.loadLocalStorage('glovebox.revision.'+id)) continue;
+                next=candidate;
+                data=payload;
+              }
+            } catch (error) {
               if (!first && error instanceof Error && /no longer pending/.test(error.message)) continue;
               throw error;
+            } finally {
+              doc.defaultView?.removeEventListener('glovebox-review-progress',hide);
+              window.clearTimeout(timer);
+              notice?.hide();
             }
             if (!allowed()) return;
+            progress(task,'Reviewing '+next.path+' · use Open edit to return to an inline review');
             if (first) modal.close();
-            if (!await reviewOne(next,data,chatId)) return;
+            if (!await reviewOne(task,next,data,chatId)) return;
             first=false;
           }
         });
@@ -312,10 +351,11 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           });
         };
       }
+      syncProgress();
       rows.scrollTop = previous;
     };
     close = () => modal.close();
-    modal.onClose = () => { close = undefined; render = undefined; };
+    modal.onClose = () => { doc.defaultView?.removeEventListener('glovebox-review-progress',syncProgress); close = undefined; render = undefined; };
     modal.open();
     render();
     refresh();
