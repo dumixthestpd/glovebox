@@ -324,6 +324,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.queryActive = true;
 
     const params: RuntimeQueryParams = {
+      ...(turn.request.revisesReviewId ? {revisesReviewId:turn.request.revisesReviewId} : {}),
       ...(vaultMode(this) === 'read' ? {vaultReadOnly:true} : {}),
       ...(vaultMode(this) === 'write' && this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
       runtimeId,
@@ -675,6 +676,9 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   private handleRuntimeEvent(kind: string, payload: unknown): void {
     switch (kind) {
+      case 'reviewsChanged':
+        if (this.app && typeof window!=='undefined') window.dispatchEvent(new Event('glovebox-reviews'));
+        break;
       case 'ready':
         this.setReady(payload === true);
         break;

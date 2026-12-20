@@ -395,3 +395,69 @@
 .pocket-codex-review-list .glovebox-review-queue [hidden] {
   display: none;
 }
+
+/* Keep the ordinary mobile composer to one context row. */
+.glovebox-composer-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline-end: 4px;
+  flex-wrap: wrap;
+}
+
+.glovebox-composer-head .pocket-codex-context-row {
+  flex: 1 1 120px;
+  padding-block: 4px;
+}
+
+.glovebox-composer-head .glovebox-voice-row {
+  margin-inline-start: auto;
+  max-width: 100%;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.glovebox-composer-head .glovebox-voice-row :is(
+  .pocket-codex-host-choice,
+  .glovebox-last-clip,
+  .glovebox-vault-access:not(.mod-warning),
+  .glovebox-reviews.is-empty,
+  .pocket-codex-access-toggle[aria-pressed="false"],
+  .pocket-codex-access-extend,
+  .pocket-codex-access-time-button,
+  .glovebox-mic span
+) {
+  display: none !important;
+}
+
+.glovebox-composer-head .glovebox-voice-row button:is(.glovebox-mic,.glovebox-more,.glovebox-reviews):not([hidden]) {
+  min-width: 40px;
+  justify-content: center;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.glovebox-composer-head .glovebox-voice-row button.glovebox-reviews:not([hidden]) {
+  color: var(--interactive-accent);
+  font-weight: var(--font-semibold);
+}
+
+.glovebox-composer-head .glovebox-voice-row button.glovebox-mic.is-recording:not([hidden]) {
+  color: var(--text-error);
+}
+
+.glovebox-composer-head .glovebox-voice-row button svg {
+  display: block;
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+}
+
+.glovebox-review-entry.glovebox-earlier {
+  border-inline-start: 2px solid var(--background-modifier-border);
+  padding-inline-start: var(--size-4-2);
+}
+.glovebox-review-entry pre {
+  flex-basis: 100%;
+}

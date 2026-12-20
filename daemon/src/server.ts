@@ -328,7 +328,11 @@ export class PocketCodexServer {
       const reviews = new PendingReviews(path.dirname(scope.codexHome),clientId,vaultName);
       if (method === 'review.list') return reviews.list();
       if (method === 'review.get') return reviews.get(id);
-      if (method === 'review.remove') { reviews.remove(id); return {ok:true}; }
+      if (method === 'review.remove') {
+        if ((params as {applied?:boolean}).applied) reviews.archiveSiblings(id);
+        reviews.remove(id);
+        return {ok:true};
+      }
       throw new Error('Unknown review action.');
     }
     if (method.startsWith('access.')) {
@@ -536,6 +540,15 @@ export class PocketCodexServer {
           return { ok: false, error: 'Update the device plugin and open a new chat to organize files.' };
         }
         if (!host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
+        if (args.action==='review') {
+          if (!host.reviews) return {ok:false,error:'This device does not support saved reviews.'};
+          try {
+            const op = request as {operation?:string;id?:string;after?:string};
+            const result = host.reviews.manage(op,!!host.vaultReadOnly);
+            if (['archive','restore','revise'].includes(op.operation ?? '')) this.sendEvent(host,'reviewsChanged',null);
+            return result;
+          } catch (error) { return {ok:false,error:error instanceof Error ? error.message : 'Review unavailable.'}; }
+        }
         const canQueue = !!host.reviews && ['replace','edit_file','deliver','move','trash','mkdir'].includes(args.action);
         if (host.vaultReadOnly && ['replace','edit_file','deliver','move','trash','mkdir'].includes(args.action)) {
           return {ok:false,status:'read_only',error:'Vault access is read-only for this turn. Do not retry.'};
@@ -547,9 +560,17 @@ export class PocketCodexServer {
         const owner = host.ownerSocket;
         if ((!owner && !canQueue) || !host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
         const deviceCall = async (payload: unknown) => {
+          const retire = (newId?:string) => {
+            try {
+              if (host.reviews?.finishRevision(payload as Record<string,unknown>,newId)) this.sendEvent(host,'reviewsChanged',null);
+            } catch {
+              this.emit(host,{k:'chunk',chunk:{type:'notice',level:'warning',content:'The earlier draft could not be archived. Check Vault reviews.'}});
+            }
+          };
           const queue = (uncertain = false) => {
             if (!canQueue || !host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
             const result = host.reviews!.add(payload as Record<string,unknown>,uncertain);
+            if (!uncertain) retire(result.id);
             this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Pending device review · ' + result.id.slice(0,8) + '_\n\n'}});
             return result;
           };
@@ -562,6 +583,10 @@ export class PocketCodexServer {
           }
           const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true } : payload);
           if (canQueue && (!result || (result as {status?:string}).status === 'defer')) return queue(!result);
+          if (canQueue && (result as {status?:string})?.status==='applied') retire();
+          if (args.action==='replace' && (result as {status?:string})?.status==='changed') {
+            return {ok:false,status:'conflict',saved:false,error:'No write occurred. Reread the current source, preserve user edits and submit a fresh proposal now. Ask only for ambiguous overlap.'};
+          }
           if (!result && host.queryRunning && host.ownerSocket === owner) {
             this.emit(host, { k: 'chunk', chunk: { type: 'error', content: 'No device response. Check the note before retrying.' } });
           }
@@ -756,6 +781,7 @@ export class PocketCodexServer {
     }
 
     host.reviews?.reset();
+    if (params.revisesReviewId && !params.vaultReadOnly) host.reviews?.beginRevision(params.revisesReviewId);
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
     host.deferReviews = params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
@@ -914,7 +940,7 @@ export class PocketCodexServer {
     }
   }
 
-  private sendEvent(host: RuntimeHost, kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed', payload: unknown): void {
+  private sendEvent(host: RuntimeHost, kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged', payload: unknown): void {
     const socket = host.ownerSocket;
     if (socket && socket.readyState === socket.OPEN) {
       this.send(socket, { t: 'ev', runtimeId: host.runtimeId, kind, payload });

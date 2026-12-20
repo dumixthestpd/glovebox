@@ -24,3 +24,17 @@ it('never offers folder creation to older clients', () => {
   registerMobileTools(registry, jest.fn(), true);
   expect(registry.isIncludedInThreadStart(null, 'mobile_mkdir')).toBe(false);
 });
+
+it('reaches the scoped review queue from both new and existing mobile threads',async()=>{
+  const registry=new CodexDynamicToolRegistry();
+  const call=jest.fn().mockResolvedValue({ok:true});
+  registerMobileTools(registry,call,true,true);
+  expect(registry.isIncludedInThreadStart(null,'mobile_review')).toBe(true);
+  const invoke=(tool:string,args:Record<string,string>)=>registry.execute({
+    threadId:'a',turnId:'b',callId:'c',tool,arguments:args,
+  });
+  await invoke('mobile_find',{query:'@reviews'});
+  expect(call).toHaveBeenCalledWith(expect.objectContaining({action:'review',operation:'list'}));
+  await invoke('mobile_replace',{path:'.glovebox/reviews',revision:'one',before:'archive',after:''});
+  expect(call).toHaveBeenLastCalledWith(expect.objectContaining({action:'review',operation:'archive',id:'one'}));
+});

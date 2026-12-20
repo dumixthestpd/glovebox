@@ -7,6 +7,8 @@ export type PendingSummary = {
   created: number;
   uncertain: boolean;
   batch: boolean;
+  revisionGroup?:string;
+  sourceDigest?:string;
 };
 
 export type PendingItem = { payload: Record<string, unknown>; digest?: string; uncertain: boolean };

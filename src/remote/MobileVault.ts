@@ -136,6 +136,7 @@ export class MobileVault {
         if (status === 'applied') {
           const label = operation === 'trash' ? 'Moved to Vault trash' : operation === 'move' ? 'Moved' : 'Saved on this device';
           new Notice(`${label} · ${target}`);
+          if (typeof window!=='undefined') window.dispatchEvent?.(new Event('glovebox-reviews'));
         }
         if (status === 'read_only') new Notice('Read only. Switch to Write before approving this change.');
         if (status === 'changed') new Notice('File changed or unavailable. Read it again before editing.');
@@ -546,7 +547,12 @@ export class MobileVault {
         },
       });
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : 'Device unavailable' };
+      const reason=error instanceof Error ? error.message : 'Device unavailable';
+      if (/^(Note changed|Read the note again|Choose one unique nonempty passage)/.test(reason)) {
+        return {ok:false,status:'conflict',saved:false,error:reason,
+          nextAction:'Call mobile_read now, preserve current edits and use mobile_replace on a unique passage. Ask about ambiguous overlaps.'};
+      }
+      return {ok:false,error:reason};
     }
   }
 }

@@ -34,18 +34,29 @@ export function clipStore(app:App) {
     } finally { db.close(); }
   }
   const remove = (id:string) => transaction('readwrite',s=>s.delete(id));
-  const put = (clip:Clip) => transaction('readwrite',s=>s.put(clip));
-  async function list() {
-    const ids = await transaction('readonly',s=>s.getAllKeys());
-    const items:Omit<Clip,'bytes'>[] = [];
-    for (const id of ids) {
-      const c = await transaction('readonly',s=>s.get(id)) as Clip | undefined;
-      if (!c) continue;
-      if (c.completed && Date.now()-c.completed > 86400000) await remove(c.id);
-      else items.push({id:c.id,created:c.created,parts:c.parts,type:c.type,completed:c.completed});
-    }
-    return items.sort((a,b)=>b.created-a.created);
+  // A single read/write transaction also migrates older per-Vault databases.
+  async function latest(clip?:Clip) {
+    let chosen:Omit<Clip,'bytes'> | undefined;
+    await transaction('readwrite',s=>{
+      if (clip) s.put(clip);
+      const cursor=s.openCursor();
+      cursor.onsuccess=()=>{
+        const row=cursor.result;
+        if (!row) return;
+        const entry=row.value as Clip;
+        if (!chosen || entry.created>chosen.created ||
+            (entry.created===chosen.created && (entry.id===clip?.id || chosen.id!==clip?.id))) {
+          if (chosen) s.delete(chosen.id);
+          chosen={id:entry.id,created:entry.created,parts:entry.parts,type:entry.type,completed:entry.completed};
+        } else row.delete();
+        row.continue();
+      };
+      return cursor;
+    });
+    return chosen ? [chosen] : [];
   }
+  const put = async (clip:Clip) => { await latest(clip); };
+  const list = () => latest();
   const get = async (id:string):Promise<Clip> => {
     const c = await transaction('readonly',s=>s.get(id)) as Clip | undefined;
     if (!c) throw new Error('Recording no longer available.');
@@ -56,9 +67,9 @@ export function clipStore(app:App) {
 
 export function showClips(app:App,store:ReturnType<typeof clipStore>, retry:(clip:Clip)=>void, busy:()=>boolean) {
   const modal = new Modal(app);
-  modal.setTitle('Voice clips · this device');
+  modal.setTitle('Latest recording');
   const root = modal.contentEl;
-  root.createEl('p',{text:'Unfinished clips stay here until deleted. Completed clips are cleared on the next visit after 24 hours. Retry inserts into this draft.'});
+  root.createEl('p',{text:'Only your latest recording in this Vault is kept on this device. Recording again replaces it.'});
   let audio:HTMLAudioElement|undefined;
   let url:string|undefined;
   const stop = () => {
@@ -71,7 +82,7 @@ export function showClips(app:App,store:ReturnType<typeof clipStore>, retry:(cli
   modal.open();
   const fail = (e:unknown) => new Notice(String(e));
   void store.list().then(items=>{
-    if (!items.length) root.createEl('p',{text:'No saved clips.'});
+    if (!items.length) root.createEl('p',{text:'No recording saved.'});
     for (const item of items) {
       const line = root.createDiv({cls:'glovebox-review-entry'});
       const info = line.createDiv();

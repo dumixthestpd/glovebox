@@ -1,11 +1,12 @@
-import { type App, Modal, Notice } from 'obsidian';
+import { type App, Modal, Notice, setIcon } from 'obsidian';
 
-import { liveReviews, remainingReviews, watchReviews } from '../features/chat/LiveReviews';
+import { liveReviews, watchReviews } from '../features/chat/LiveReviews';
 import { revisionInstructions, revisionIntro } from '../utils/reviewQuote';
 import { checkDelivery, visible, writeAttachment } from './attachment';
 import { MobileVault } from './MobileVault';
 import { deferReviewKey, type PendingItem, type PendingSummary, revisionContext } from './pendingTypes';
 import { getRemoteClient } from './registration';
+import { splitReviews, staleGroups } from './ReviewQueue';
 import type { VaultPermission } from './VaultAccess';
 
 const busy = new WeakSet<App>();
@@ -25,11 +26,15 @@ export function batchText(item: PendingItem, expected: string) {
 }
 
 export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermission = ()=>'write',
-  chat?: { id:()=>string | null | undefined; send:(content:string)=>boolean }) {
+  chat?: { id:()=>string | null | undefined; send:(content:string,id:string)=>boolean }) {
   const doc = row.ownerDocument;
   const client = getRemoteClient();
   const vaultName = app.vault.getName();
-  const button = row.createEl('button', {text:'Review', attr:{type:'button','aria-label':'Pending Vault reviews'}});
+  const button = row.createEl('button', {cls:'glovebox-reviews', attr:{type:'button','aria-label':'Pending Vault reviews'}});
+  setIcon(button,'list-checks');
+  const badge=button.createSpan();
+  let stale=new Set<string>();
+  const groups=()=>splitReviews(queued,new Set(liveReviews(app).flatMap(edit=>edit.pendingId?[edit.pendingId]:[])));
   let disposed = false;
   let request = 0;
   let queued: PendingSummary[] = [];
@@ -38,8 +43,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   let status = 'Loading saved proposals…';
   const count = () => {
     const live = liveReviews(app).length;
-    const total = live + remainingReviews(app,queued).length;
-    button.textContent = total ? 'Review ' + total : 'Review';
+    const total = live + groups().current.length;
+    badge.textContent = total ? String(total) : '';
+    button.classList.toggle('is-empty',!total);
   };
   const changed = () => { count(); render?.(); };
   const unwatch = watchReviews(app,changed);
@@ -47,8 +53,12 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   const list = async () => {
     const key = ++request;
     const items = await client.rpc<PendingSummary[]>('review.list', {vaultName});
+    if (disposed || key!==request) return items;
+    const checked=await staleGroups(app,items);
     if (!disposed && key === request) {
-      const redraw = status || JSON.stringify(items) !== JSON.stringify(queued);
+      const redraw = status || JSON.stringify(items) !== JSON.stringify(queued) ||
+        checked.size!==stale.size || [...checked].some(group=>!stale.has(group));
+      stale=checked;
       queued = items;
       status = '';
       if (redraw) changed();
@@ -64,8 +74,8 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     });
   };
   const get = (id:string) => client.rpc<PendingItem>('review.get',{vaultName,id});
-  const remove = async (id:string) => {
-    await client.rpc('review.remove',{vaultName,id});
+  const remove = async (id:string,applied=false) => {
+    await client.rpc('review.remove',{vaultName,id,applied});
     ++request;
     app.saveLocalStorage('glovebox.revision.' + id, null);
     queued = queued.filter(item => item.id !== id);
@@ -95,6 +105,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     const actions = root.createDiv({cls:'pocket-codex-review-tools'});
     const summary = actions.createDiv();
     actions.createEl('button',{text:'Refresh'}).onclick = refresh;
+    let expanded=false;
+    const history=actions.createEl('button',{text:'Earlier versions'});
+    history.onclick=()=>{expanded=!expanded;render?.();};
     const rows = root.createDiv({cls:'pocket-codex-review-rows'});
     const selected = new Map<string, PendingSummary>();
     const preview = actions.createEl('button',{text:'Preview selected', cls:'mod-cta'});
@@ -147,12 +160,15 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       batch.open();
     });
     render = () => {
-      const items = remainingReviews(app,queued);
+      const {current,earlier}=groups();
+      history.hidden=!earlier.length;
+      history.textContent=(expanded?'Hide earlier drafts':'Earlier drafts')+' ('+earlier.length+')';
+      const items=expanded ? [...current,...earlier] : current;
       const edits = liveReviews(app);
       const previous = rows.scrollTop;
       rows.empty();
-      summary.textContent = status || (edits.length || items.length
-        ? edits.length + ' live · ' + items.length + ' saved for later' : 'No pending changes.');
+      summary.textContent = status || (edits.length || current.length
+        ? edits.length + ' live · ' + current.length + ' pending' : 'No pending changes.');
       for (const edit of edits) {
         const line = rows.createDiv({cls:'glovebox-review-entry'});
         const name = line.createDiv();
@@ -180,10 +196,26 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           };
         }
         const name = line.createDiv();
-        name.createEl('strong',{text:item.path});
-        name.createEl('small',{text:(alreadySaved ? 'Saved locally · ' : revised ? 'Original · Revision requested · ' : item.uncertain ? 'Check previous save · ' : '') + item.action + ' · ' + new Date(item.created).toLocaleString()});
+        const outdated=!!item.revisionGroup && stale.has(item.revisionGroup);
+        const prior=earlier.includes(item);
+        if (prior) line.addClass('glovebox-earlier');
+        const state=alreadySaved ? 'Saved locally' : item.uncertain ? 'Check previous save' :
+          outdated ? 'Source changed' : prior ? 'Earlier version' : revised ? 'Revision requested' :
+          item.revisionGroup && earlier.some(old=>old.revisionGroup===item.revisionGroup) ? 'Latest version' : '';
+        const title=name.createEl('strong',{text:item.path.split('/').pop()});
+        title.title=item.path;
+        const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':item.action;
+        name.createEl('small',{text:[state,action,new Date(item.created).toLocaleString()].filter(Boolean).join(' · ')});
+        if (item.path.includes('/')) name.createEl('small',{text:item.path.slice(0,item.path.lastIndexOf('/'))});
         const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});
-        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:'Review'}).onclick = () => void exclusive(async () => {
+        if (outdated) buttons.createEl('button',{text:'View draft'}).onclick=()=>void exclusive(async()=>{
+          const data=await get(item.id);
+          if (!line.isConnected || typeof data.payload.after!=='string') return;
+          const old=line.querySelector('pre');
+          if (old) old.remove();
+          else line.createEl('pre',{text:data.payload.after});
+        });
+        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Resolve in chat':'Review'}).onclick = () => void exclusive(async () => {
           if (mode()==='read') throw new Error('Switch to Write to review saved proposals.');
           const chatId = chat?.id();
           const data = await get(item.id);
@@ -193,7 +225,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
             throw new Error('Already saved on this device. Check the Vault and discard the proposal.');
           }
           modal.close();
-          const result = await new MobileVault(app).reviewPending(data,item.id,mode,chat && ((feedback,draft,focus)=>{
+          const revise:Parameters<MobileVault['reviewPending']>[3] = chat && ((feedback,draft,focus)=>{
             if (disposed || chat.id() !== chatId || mode() !== 'write' || app.vault.getName() !== vaultName) {
               new Notice('Return to the chat that opened this review and select Vault · Write before sending.');
               return false;
@@ -212,24 +244,32 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
             return chat.send([
               revisionIntro, revisionInstructions,
               context, 'My feedback:', feedback,
-            ].join('\n'));
-          }));
+            ].join('\n'),item.id);
+          });
+          if (outdated && revise) {
+            revise('Resolve this conflict now. Read the current note, preserve newer edits and submit a fresh proposal. If the changes overlap ambiguously ask me before replacing them.',String(data.payload.after ?? ''));
+            return;
+          }
+          const result = await new MobileVault(app).reviewPending(data,item.id,mode,revise);
           if (result.status === 'discard') { await remove(item.id); return; }
           if (result.status === 'revise') {
             app.saveLocalStorage('glovebox.revision.' + item.id, true);
-            new Notice('Original draft kept for comparison.');
+            new Notice('Revision requested. The replacement will retire this draft.');
             return;
           }
           if (result.status === 'applied' || result.status === 'exists') {
+            if (item.revisionGroup) stale.add(item.revisionGroup);
             app.saveLocalStorage(receipt, true);
-            await remove(item.id);
+            await remove(item.id,true);
             app.saveLocalStorage(receipt, null);
           }
           else if (result.error) throw new Error(result.error);
           else new Notice('Proposal kept for later review.');
         });
+        if (mode()==='read') continue;
         const discard = buttons.createEl('button',{text:alreadySaved ? 'Clear' : 'Discard'});
         discard.onclick = () => {
+          if (mode()==='read') return;
           if (discard.textContent === 'Discard') { discard.textContent = 'Confirm'; discard.addClass('mod-warning'); return; }
           void exclusive(async () => {
             await remove(item.id);

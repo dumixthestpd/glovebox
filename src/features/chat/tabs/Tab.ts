@@ -28,6 +28,7 @@ import type { AutoTurnResult } from '../../../core/runtime/types';
 import { TOOL_AGENT_OUTPUT } from '../../../core/tools/toolNames';
 import type { ChatMessage, Conversation, PocketCodexSettings, StreamChunk } from '../../../core/types';
 import { t } from '../../../i18n/i18n';
+import { compactComposer } from '../../../remote/ComposerMenu';
 import { mountDictation } from '../../../remote/Dictation';
 import { mountPendingReviews } from '../../../remote/PendingReviews';
 import { prepareForAuthorization } from '../../../remote/transcript';
@@ -668,14 +669,14 @@ export function createTab(options: TabCreateOptions): TabData {
     dom.eventCleanups.push(vaultAccess.dispose);
     dom.eventCleanups.push(mountPendingReviews(plugin.app, row,()=>vaultMode(tab), {
       id:()=>tab.conversationId,
-      send:content=>{
+      send:(content,revisesReviewId)=>{
         const input = tab.controllers.inputController;
         if (!input || !contentEl.isConnected || contentEl.classList.contains('pocket-codex-hidden') ||
           state.isStreaming || state.isCreatingConversation || state.isSwitchingConversation) {
           new Notice('Return to the idle chat that opened this review, then retry.');
           return false;
         }
-        void input.sendMessage({content,images:[],editorContextOverride:null,
+        void input.sendMessage({content,revisesReviewId,images:[],editorContextOverride:null,
           browserContextOverride:null,canvasContextOverride:null}).catch(()=>new Notice('Could not send. The original draft is still pending.'));
         plugin.app.workspace.iterateAllLeaves(leaf=>{
           if (leaf.view.containerEl.contains(contentEl)) void plugin.app.workspace.revealLeaf(leaf);
@@ -686,7 +687,7 @@ export function createTab(options: TabCreateOptions): TabData {
     const access = row.createEl('button', {cls:'pocket-codex-access-toggle', text:'Unlock', attr:{type:'button'}});
     const extend = row.createEl('button', {cls:'pocket-codex-access-extend', text:'Extend',
       attr:{type:'button', 'aria-label':'Reset the original duration from now'}});
-    const changeTime = row.createEl('button', {text:'Time', attr:{type:'button','aria-label':'Change access time'}});
+    const changeTime = row.createEl('button', {cls:'pocket-codex-access-time-button',text:'Time', attr:{type:'button','aria-label':'Change access time'}});
     changeTime.hidden = extend.hidden = true;
     let custom = false;
     let resettable = false;
@@ -763,6 +764,7 @@ export function createTab(options: TabCreateOptions): TabData {
       attr: { type: 'button', 'aria-label': 'Stop the current turn and revoke its full access' },
     });
     stopTurn.hidden = true;
+    dom.eventCleanups.push(compactComposer(row,dom.contextRowEl));
     const stop = () => tab.controllers.inputController?.cancelStreaming();
     stopTurn.addEventListener('click', stop);
     dom.eventCleanups.push(() => stopTurn?.removeEventListener('click', stop));

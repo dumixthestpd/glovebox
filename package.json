@@ -1,6 +1,6 @@
 {
   "name": "glovebox",
-  "version": "0.1.0-dev.23",
+  "version": "0.1.0-dev.24",
   "description": "An Obsidian workspace for reviewing agent edits and receiving files from a separate Codex host.",
   "main": "main.js",
   "engines": {
@@ -50,6 +50,7 @@
     "eslint-plugin-jest": "^29.15.1",
     "eslint-plugin-obsidianmd": "^0.4.1",
     "eslint-plugin-simple-import-sort": "^12.1.1",
+    "fake-indexeddb": "^6.2.9",
     "jest": "^30.3.0",
     "jest-environment-jsdom": "^30.3.0",
     "obsidian": "latest",

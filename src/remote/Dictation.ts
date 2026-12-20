@@ -32,9 +32,9 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   const row = container.createDiv({ cls: 'glovebox-voice-row' });
   container.prepend(row);
   row.appendChild(workspace);
-  const button = row.createEl('button', { attr: {type:'button'} });
+  const button = row.createEl('button', { cls:'glovebox-mic', attr: {type:'button'} });
   const cancel = row.createEl('button', { text: 'Cancel',attr:{type:'button'} });
-  const clips = row.createEl('button',{text:'Clips',attr:{type:'button'}});
+  const clips = row.createEl('button',{cls:'glovebox-last-clip',text:'Latest recording',attr:{type:'button'}});
   const store = clipStore(app);
   const picker = row.createEl('input', {attr:{type:'file',accept:'audio/*'}});
   picker.hidden = true;
@@ -63,7 +63,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   cancel.onclick = () => {
     if (recorder?.state === 'recording') recorder.stop();
     idle();
-    new Notice('Stopped. Check Clips for saved audio.');
+    new Notice('Stopped. Check More → Latest recording.');
   };
   let fallback:Clip|undefined;
   const run = async (clip: Clip, id: number) => {
@@ -89,7 +89,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       check();
       insertTranscript(input,text,position);
     } catch (e) {
-      if (id === generation) new Notice(String(e) + ' · Open Clips to play or retry.',10000);
+      if (id === generation) new Notice(String(e) + ' · Open More → Latest recording to retry.',10000);
     } finally {
       if (id === generation) idle();
     }
@@ -104,14 +104,14 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
     } catch {
       fallback = clip;
       if (id === generation) idle();
-      new Notice('Device storage failed. Tap Clips to retry saving before closing this chat.',12000);
+      new Notice('Device storage failed. Open More → Latest recording to retry saving before closing this chat.',12000);
     }
   };
   clips.onclick = async () => {
     if (active) { new Notice('Stop the current dictation first.'); return; }
     if (fallback) {
       try { await store.put(fallback); fallback = undefined; }
-      catch { new Notice('Free device storage and tap Clips again.'); return; }
+      catch { new Notice('Free device storage and open Latest recording again.'); return; }
     }
     showClips(app,store,clip=>{
       position = transcriptPosition(input);
@@ -139,7 +139,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   };
   button.onclick = async () => {
     if (recorder?.state === 'recording') { stop(); return; }
-    if (fallback) { new Notice('Tap Clips to save your previous recording first.'); return; }
+    if (fallback) { new Notice('Open More → Latest recording to save your previous recording first.'); return; }
     if (active) { new Notice('Finish the other recording first.'); return; }
     position = transcriptPosition(input);
     if (useFile) { picker.click(); return; }

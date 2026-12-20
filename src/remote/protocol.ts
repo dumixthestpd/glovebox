@@ -154,7 +154,7 @@ export type ServerMessage =
   | { t: 'rpc.err'; id: number; error: string }
   | { t: 'q.ev'; runtimeId: string; seq: number; ev: QueryEvent }
   | { t: 'cb'; cbId: number; runtimeId: string; kind: CallbackKind; payload: unknown }
-  | { t: 'ev'; runtimeId: string; kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed'; payload: unknown };
+  | { t: 'ev'; runtimeId: string; kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged'; payload: unknown };
 
 // ---------------------------------------------------------------------------
 // RPC method params/results
@@ -198,6 +198,7 @@ export interface RuntimeCallParams {
 }
 
 export interface RuntimeQueryParams {
+  revisesReviewId?:string;
   deferReviews?: boolean;
   vaultReadOnly?: boolean;
   sessionGrant?: string;

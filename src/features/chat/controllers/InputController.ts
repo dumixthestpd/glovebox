@@ -118,6 +118,7 @@ export interface InputControllerDeps {
 }
 
 export interface SendMessageOptions {
+  revisesReviewId?: string;
   editorContextOverride?: EditorSelectionContext | null;
   browserContextOverride?: BrowserSelectionContext | null;
   canvasContextOverride?: CanvasSelectionContext | null;
@@ -327,6 +328,7 @@ export class InputController {
         canvasContextOverride: options?.canvasContextOverride,
       });
     const { displayContent, turnRequest } = turnSubmission;
+    if (options?.revisesReviewId) turnRequest.revisesReviewId = options.revisesReviewId;
     const messagesBeforeTurn = state.messages;
     const hadPendingConversationSave = state.hasPendingConversationSave;
 

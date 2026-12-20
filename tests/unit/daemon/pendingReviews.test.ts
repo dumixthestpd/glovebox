@@ -67,3 +67,57 @@ test('reconnection drops only the live snapshot and preserves verified queue rec
   expect(q.shouldQueueSource(edit)).toBe(true);
   expect(q.add(edit)).toMatchObject({ok:true,saved:false,status:'queued'});
 });
+
+test('groups revisions only for the same exact note, snapshot and passage',()=>{
+  const queue=new PendingReviews(dir,'group','vault');
+  const edit={action:'replace',path:'A.md',revision:'r',before:'abc',after:'one'};
+  queue.remember({...edit,ok:true,text:'abc xyz'});
+  const first=queue.add(edit);
+  queue.add({...edit,after:'two'});
+  queue.add({...edit,before:'xyz'});
+  queue.add({...edit,after:'maybe'},true);
+  queue.remember({...edit,revision:'r2',ok:true,text:'abc xyz later'});
+  queue.add({...edit,revision:'r2'});
+  const items=queue.list();
+  const group=items.find(i=>i.id===first.id)?.revisionGroup;
+  expect(group).toBeTruthy();
+  expect(items.filter(i=>i.revisionGroup===group)).toHaveLength(2);
+  expect(items.find(i=>i.uncertain)?.revisionGroup).toBeUndefined();
+});
+
+test('archives, restores and revises scoped drafts',()=>{
+  const q=new PendingReviews(dir,'manage','vault');
+  q.remember({ok:true,path:'a.md',revision:'r',text:'abc'});
+  const a=q.add({action:'replace',path:'a.md',revision:'r',before:'abc',after:'one'});
+  expect(()=>q.manage({operation:'archive',id:a.id},true)).toThrow();
+  q.manage({operation:'revise',id:a.id,after:'two'},false);
+  expect(q.list()).toHaveLength(1);
+  expect(q.manage({operation:'archived'},false)).toMatchObject({ok:true});
+  q.manage({operation:'restore',id:a.id},false);
+  expect(q.list()).toHaveLength(2);
+});
+
+test('feedback retires only the linked passage after a successful submission',()=>{
+  const q=new PendingReviews(dir,'feedback','vault');
+  const edit={action:'replace',path:'A.md',revision:'r',before:'blue',after:'green'};
+  q.remember({...edit,ok:true,text:'blue rock'});
+  const old=q.add(edit);
+  q.beginRevision(old.id);
+  q.remember({...edit,ok:true,text:'blue rock'});
+  const other={...edit,before:'rock',after:'stone'};
+  expect(q.finishRevision(other,q.add(other).id)).toBe(false);
+  const next={...edit,after:'amber'};
+  expect(q.finishRevision(next,q.add(next,true).id)).toBe(false);
+  expect(q.finishRevision(next,q.add(next).id)).toBe(true);
+  expect(q.get(old.id,true).payload.after).toBe('green');
+  expect(q.list()).toHaveLength(3);
+});
+
+test('oldest archives can expire at capacity without losing active reviews',()=>{
+  const q=new PendingReviews(dir,'bounded','vault');
+  const old=q.add({action:'mkdir',path:'a'});
+  q.manage({operation:'archive',id:old.id},false);
+  for(let n=0;n<256;n++) q.add({action:'mkdir',path:'item'+n});
+  expect(q.list()).toHaveLength(256);
+  expect(()=>q.add({action:'mkdir',path:'over'})).toThrow();
+});

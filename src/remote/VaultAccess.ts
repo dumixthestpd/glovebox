@@ -20,7 +20,7 @@ const options = [
 export function mountVaultAccess(app:App,row:HTMLElement,owner:object,running:()=>boolean) {
   const control:{mode:VaultMode} = {mode:'write'};
   controls.set(owner,control);
-  const button = row.createEl('button',{text:'Vault · Write',attr:{type:'button','aria-label':'Vault access for this chat'}});
+  const button = row.createEl('button',{cls:'glovebox-vault-access',text:'Vault · Write',attr:{type:'button','aria-label':'Vault access for this chat'}});
   let modal:Modal|undefined;
   const set = (mode:VaultMode) => {
     control.mode=mode;
