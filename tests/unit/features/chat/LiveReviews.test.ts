@@ -37,3 +37,9 @@ test('deduplicates reopened proposals by id across tabs without hiding other edi
   expect(remainingReviews(app,queue)).toEqual(queue);
   two();
 });
+
+it('keeps tablet review actions above system navigation without subtracting it twice', () => {
+  expect(reviewBounds(116,896,0,896,836)).toEqual({top:122,height:708});
+  expect(reviewBounds(116,836,0,896,836)).toEqual({top:122,height:708});
+  expect(reviewBounds(116,896,0,490,836)).toEqual({top:122,height:362});
+});

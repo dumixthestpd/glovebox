@@ -543,3 +543,12 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
     max-height: min(64vh, var(--review-available, 64vh));
   }
 }
+
+.cm-editor > .pocket-codex-inline-review.pocket-codex-docked-review {
+  position: absolute;
+  z-index: 10;
+  inset-inline: var(--size-4-2);
+  bottom: 0;
+  max-height: min(60vh, var(--review-available, 56vh));
+  box-shadow: var(--shadow-s);
+}

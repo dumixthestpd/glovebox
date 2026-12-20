@@ -55,3 +55,19 @@ test('a silent open socket is replaced on wake without resubmitting a user messa
   expect(sockets).toHaveLength(2);
   client.close();
 });
+
+test('an idle foreground tunnel is checked and ongoing traffic prevents a false disconnect',async()=>{
+  const client = new RemoteClient();
+  client.configure({url:'ws://localhost'});
+  const ready = client.ensureConnected();
+  sockets[0].receive({t:'hello.ok'});
+  await ready;
+  await jest.advanceTimersByTimeAsync(16000);
+  expect(sockets[0].send).toHaveBeenCalled();
+  sockets[0].receive({t:'ev',runtimeId:'r',kind:'ready',payload:true});
+  await jest.advanceTimersByTimeAsync(12000);
+  expect(client.getState()).toBe('connected');
+  await jest.advanceTimersByTimeAsync(16000);
+  expect(sockets[0].close).toHaveBeenCalled();
+  client.close();
+});

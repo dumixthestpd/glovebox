@@ -64,7 +64,7 @@ Choose **Vault · Write** in the mobile composer to set access for this chat. Th
 
 Open **Review → Open edit** to return to an active inline proposal. The diff scrolls between the heading and action buttons. **Later** sends the proposal to the Mac queue. Use **Review** to see live edits and queued proposals together or defer future Write proposals. The Mac stores pending proposals per paired client and Vault until saved or discarded. They can include full file contents. Review them after reconnecting. Only new Markdown and text files with explicit destination folders support batch preview. Existing files require a matching source read in that turn and a fresh content check at review. Offline reads still need the device. If a save acknowledgment was lost, check the destination first.
 
-Development build 0.1.0-dev.19 requires the matching Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.20 works with the dev.19 or dev.20 Mac daemon and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 

@@ -630,7 +630,10 @@ export class RemoteChatRuntime implements ChatRuntime {
     return current;
   }
 
+  private attachGeneration = 0;
+
   private async attachRuntime(): Promise<void> {
+    const attempt = ++this.attachGeneration;
     const runtimeId = this.runtimeId;
     if (!runtimeId || this.disposed) return;
     try {
@@ -640,7 +643,7 @@ export class RemoteChatRuntime implements ChatRuntime {
         ...(this.grant && (this.grant.background || this.grant.turnMinutes) ? { sessionGrant: this.grant.id } : {}),
       } satisfies RuntimeAttachParams);
 
-      if (this.runtimeId !== runtimeId) return;
+      if (attempt !== this.attachGeneration || this.runtimeId !== runtimeId) return;
       if (!result.found) {
         // Daemon restarted: server runtime is gone. Surface as a closed stream.
         this.releaseRuntime();
@@ -652,8 +655,8 @@ export class RemoteChatRuntime implements ChatRuntime {
       if (this.stopPending && result.queryActive) this.client.notify({t: 'q.cancel', runtimeId});
       if (result.state) this.applyState(result.state);
     } catch {
-      if (this.runtimeId !== runtimeId) return;
-      if (this.isBackgroundTurn() && this.client.getState?.() !== 'connected') return;
+      if (attempt !== this.attachGeneration || this.runtimeId !== runtimeId) return;
+      if (this.client.getState && this.client.getState() !== 'connected') return;
       this.activeQueue?.close();
       this.activeQueue = null;
     }

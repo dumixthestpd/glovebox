@@ -72,6 +72,18 @@ export class RemoteClient {
   private helloDone = false;
   private handshakeTimer: number | null = null;
   private checking?: WebSocket;
+  private idleTimer?: number;
+  private received = 0;
+
+  private scheduleHealthCheck(): void {
+    if (!this.ws) return;
+    window.clearTimeout(this.idleTimer);
+    this.idleTimer = window.setTimeout(() => {
+      if (this.state !== 'connected') return;
+      this.scheduleHealthCheck();
+      if (!document.hidden) this.checkConnection();
+    }, 15000);
+  }
 
   private daemonInfo: DaemonInfo | null = null;
 
@@ -144,8 +156,9 @@ export class RemoteClient {
     const socket = this.ws;
     if (!socket || this.checking === socket) return;
     this.checking = socket;
+    const received = this.received;
     void this.rpc('daemon.status', {}).catch(() => {
-      if (socket === this.ws && !this.closedByUser) this.handleDisconnect();
+      if (socket === this.ws && received === this.received && !this.closedByUser) this.handleDisconnect();
     }).finally(() => {
       if (this.checking === socket) this.checking = undefined;
     });
@@ -289,6 +302,8 @@ export class RemoteClient {
       return;
     }
 
+    this.received++;
+    if (this.helloDone) this.scheduleHealthCheck();
     switch (msg.t) {
       case 'hello.ok': {
         this.clearHandshake();
@@ -301,6 +316,7 @@ export class RemoteClient {
         };
         const wasReconnect = this.reconnectAttempt > 0;
         this.reconnectAttempt = 0;
+        this.scheduleHealthCheck();
         this.setState('connected');
         this.flushDisposals();
         for (const waiter of this.connectWaiters.splice(0)) waiter.resolve();
@@ -347,6 +363,7 @@ export class RemoteClient {
     kind: CallbackKind,
     payload: unknown,
   ): Promise<void> {
+    const socket = this.ws;
     const handler = this.callbackHandlers.get(runtimeId);
     let result: unknown = null;
     if (handler) {
@@ -356,6 +373,7 @@ export class RemoteClient {
         result = null;
       }
     }
+    if (!socket || socket !== this.ws) return;
     this.send({ t: 'cb.res', cbId, result });
   }
 
@@ -392,6 +410,7 @@ export class RemoteClient {
   }
 
   private teardownSocket(): void {
+    window.clearTimeout(this.idleTimer);
     this.clearHandshake();
     this.helloDone = false;
     const ws = this.ws;

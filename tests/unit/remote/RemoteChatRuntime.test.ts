@@ -186,3 +186,36 @@ it.each([false, true])('reattaches a background turn and revokes Full (lost ackn
   expect((await stream.next()).done).toBe(true);
   expect(updates).toHaveBeenLastCalledWith(0, false, false, false);
 });
+
+it('keeps a Workspace stream through two consecutive tunnel drops', async () => {
+  let deliver!: (seq:number, event:QueryEvent) => void;
+  let started!: () => void;
+  const sent = new Promise<void>(resolve => { started = resolve; });
+  let attaches = 0;
+  const client = {
+    getState: () => attaches === 1 ? 'disconnected' : 'connected',
+    setQueryEventHandler: (_:string, fn:typeof deliver) => { deliver = fn; },
+    setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+    rpc: jest.fn(async (method:string) => {
+      if (method === 'runtime.create') return {runtimeId:'workspace',state:{}};
+      if (method === 'runtime.query') started();
+      if (method === 'runtime.attach') {
+        if (++attaches === 1) throw new Error('tunnel dropped again');
+        deliver(1,{k:'chunk',chunk:{type:'text',content:'resumed'}});
+        deliver(2,{k:'end'});
+        return {found:true};
+      }
+      return {};
+    }),
+  };
+  const runtime = new RemoteChatRuntime({ client:client as never, providerId:'codex', capabilities:{} as never });
+  const stream = runtime.query(runtime.prepareTurn({text:'run'} as never));
+  const pending = stream.next();
+  await sent;
+  await runtime.reattach();
+  await runtime.reattach();
+  expect((await pending).value).toMatchObject({content:'resumed'});
+  expect(client.rpc.mock.calls.filter(([method]) => method === 'runtime.query')).toHaveLength(1);
+  await stream.next();
+  runtime.cleanup();
+});

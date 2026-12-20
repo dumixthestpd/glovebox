@@ -34,7 +34,7 @@ export function registerReview(app:App, edit:WaitingEdit) {
   return () => { if (set.delete(edit)) notify(); };
 }
 
-export function reviewBounds(editorTop:number,editorBottom:number,offset:number,visibleHeight:number) {
+export function reviewBounds(editorTop:number,editorBottom:number,offset:number,visibleHeight:number,safeBottom = Infinity) {
   const top = Math.max(editorTop,offset) + 6;
-  return {top,height:Math.max(1,Math.floor(Math.min(editorBottom,offset+visibleHeight)-top-6))};
+  return {top,height:Math.max(1,Math.floor(Math.min(editorBottom,offset+visibleHeight,safeBottom)-top-6))};
 }
