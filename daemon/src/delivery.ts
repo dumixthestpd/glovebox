@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, realpath, unlink, writeFile } from 'node:fs/promises';
+import { open, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { checkDelivery, extension, maxDelivery, simpleFilename } from '../../src/remote/attachment';
@@ -28,7 +28,7 @@ export async function prepareDelivery(workspace: string, filename: unknown) {
   }
 }
 
-export async function stageDeviceFile(workspace: string, result: unknown, cleanup: Set<() => Promise<void>>) {
+export async function stageDeviceFile(workspace: string, result: unknown, cleanup: Set<() => Promise<void>>,live:()=>boolean=()=>true) {
   if (!result || typeof result !== 'object' || !('base64' in result)) return result;
   const { base64, ...metadata } = result as { base64: unknown; path?: string; revision?: string; ok?: boolean };
   if (!metadata.ok || typeof metadata.path !== 'string' || typeof base64 !== 'string' ||
@@ -40,9 +40,19 @@ export async function stageDeviceFile(workspace: string, result: unknown, cleanu
   const suffix = extension(metadata.path);
   const filename = 'source-' + randomUUID() + (/^[a-z0-9_-]{1,24}$/.test(suffix) ? '.' + suffix : '');
   const target = join(workspace, filename);
-  await writeFile(target, bytes, { flag: 'wx', mode: 0o600 });
-  cleanup.add(async () => {
+  const remove = async () => {
     if (await realpath(workspace) === workspace) await unlink(target);
-  });
+  };
+  const copy = await open(target, 'wx', 0o600);
+  try {
+    await copy.writeFile(bytes);
+    await copy.close();
+    if (!live()) throw new Error('Read ended before the transfer completed.');
+    cleanup.add(remove);
+  } catch (error) {
+    await copy.close().catch(()=>undefined);
+    await remove().catch(()=>undefined);
+    throw error;
+  }
   return { ...metadata, filename, size: bytes.length };
 }

@@ -10,6 +10,7 @@ export function differenceSummary(before: Uint8Array, after: Uint8Array): string
 }
 
 interface PdfPage {
+  getTextContent():Promise<{items:{str?:string;hasEOL?:boolean}[]}>;
   getViewport(options: { scale: number }): { width: number; height: number };
   render(options: { canvasContext: CanvasRenderingContext2D | null; viewport: object }): { promise: Promise<void> };
 }
@@ -19,6 +20,38 @@ interface PdfJs {
     promise: Promise<{ numPages: number; getPage(page: number): Promise<PdfPage> }>;
     destroy(): Promise<void>;
   };
+}
+
+export type PageView = {page:number;text:string;imageUrl?:string};
+
+export async function inspectPages(bytes:Uint8Array,pages:number[]):Promise<PageView[]> {
+  const views:PageView[] = [];
+  if (typeof document === 'undefined') return views;
+  const pdfjs = await loadPdfJs() as PdfJs;
+  const task = pdfjs.getDocument({data:Uint8Array.from(bytes),isEvalSupported:false});
+  try {
+    const pdf = await task.promise;
+    for (let i=0;i<pages.length;i++) {
+      const sheet = await pdf.getPage(i+1);
+      const content = await sheet.getTextContent().catch(()=>null);
+      const text = content?.items.map(item=>(item.str ?? '')+(item.hasEOL ? '\n' : ' ')).join('').slice(0,4000) ?? '';
+      const view:PageView = {page:pages[i],text};
+      views.push(view);
+      if (i>=4) continue;
+      const canvas = createEl('canvas');
+      try {
+        const size = sheet.getViewport({scale:1});
+        const viewport = sheet.getViewport({scale:1500/Math.max(size.width,size.height)});
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await sheet.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+        const url = canvas.toDataURL('image/jpeg',0.85);
+        if (url.length <= 1000000) view.imageUrl = url;
+      } catch { /* The exact PDF and extracted text remain available. */ }
+      finally { canvas.width = canvas.height = 0; }
+    }
+    return views;
+  } finally { await task.destroy().catch(()=>undefined); }
 }
 
 export function pdfPreview(content: HTMLElement, bytes: Uint8Array): () => void {

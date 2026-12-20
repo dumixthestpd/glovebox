@@ -24,6 +24,7 @@ import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { transcribe } from './dictation';
 import { accessSocket, startProof } from './access';
 import { prepareDelivery, stageDeviceFile } from './delivery';
+import { receiveRead } from './receiveRead';
 import { approvedFolders, checkGrants, deviceProjects, mobileScope, sessionRoot } from './mobileWorkspace';
 import { HostManagement } from './hostManagement';
 import { authorizeClient } from './config';
@@ -581,10 +582,19 @@ export class PocketCodexServer {
             return { ok: true, status: 'installed', message: installed.message };
           }
           if (args.action === 'read') {
-            const result = await deviceCall(request);
-            if (owner !== host.ownerSocket || !host.queryRunning) return null;
+            const staged = host.stagedFiles;
+            const result = await deviceCall({...args,chunked:true});
+            const live = () => !!owner && staged === host.stagedFiles && owner === host.ownerSocket && host.queryRunning && this.hosts.get(host.runtimeId) === host;
+            if (!live()) return null;
+            if (result && typeof result === 'object' && 'transfer' in result) {
+              return await receiveRead(workspace,result,staged,async part=>{
+                if (!live()) return null;
+                const reply = await this.bridgeCallback(host,'mobileVault',part);
+                return live() ? reply : null;
+              },live);
+            }
             host.reviews?.remember(result);
-            return await stageDeviceFile(workspace, result, host.stagedFiles);
+            return await stageDeviceFile(workspace, result, staged, live);
           }
           if (args.action !== 'deliver' && args.action !== 'edit_file') return await deviceCall(request);
           const payload = await prepareDelivery(workspace, args.filename);
@@ -785,7 +795,7 @@ export class PocketCodexServer {
         }
         if (host.elevated) this.stopFullAccess(host);
         const staged = [...host.stagedFiles];
-        host.stagedFiles.clear();
+        host.stagedFiles = new Set();
         await Promise.allSettled(staged.map(remove => remove()));
       }
     })();

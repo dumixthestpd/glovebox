@@ -6,6 +6,7 @@ import { renderReviewActions, renderReviewFields } from '../features/chat/Select
 import { ConfirmModal } from '../shared/modals/ConfirmModal';
 import { excerpt, type ReviewFocus } from '../utils/reviewQuote';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
+import { DeviceRead, parseRead } from './DeviceRead';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
 import type { VaultPermission } from './VaultAccess';
@@ -50,6 +51,7 @@ export function uniqueRange(text: string, before: string): number {
 }
 
 export class MobileVault {
+  private readonly transfer = new DeviceRead();
   private snapshot?: Snapshot;
   private modal?: Modal | InlineReview;
   private generation = 0;
@@ -93,6 +95,7 @@ export class MobileVault {
   get vaultName(): string { return this.app.vault.getName(); }
 
   cancel(): void {
+    this.transfer.cancel();
     this.generation++;
     this.modal?.close();
     this.snapshot = undefined;
@@ -447,6 +450,7 @@ export class MobileVault {
           try { modal.open(); } catch { modal.close(); }
         });
       }
+      if (action === 'read_part') return await this.transfer.next(raw);
       const active = workspace.getActiveFile();
       if (action === 'deliver' || action === 'edit_file') {
         return await this.fileReview(raw as Record<string, unknown>, generation, permission);
@@ -459,13 +463,23 @@ export class MobileVault {
           paths: vault.getFiles().filter(f => visible(f.path) && f.path.toLowerCase().includes(key))
             .slice(0, 40).map(f => f.path) };
       }
-      const target = path || active?.path;
+      const source = path || active?.path;
+      const partial = action === 'read' && typeof path === 'string' && /#(?:page|bytes)=/i.test(path)
+        ? parseRead(path) : undefined;
+      const target = partial?.path ?? source;
       if (typeof target !== 'string' || !visible(target)) throw new Error('Select a visible Vault file.');
       const file = vault.getFileByPath(target);
       if (!file || file.path !== target) throw new Error('Device file not found.');
       const view = this.view(file);
       if (action === 'read') {
-        if (file.stat?.size > maxDelivery) throw new Error('File exceeds 8 MiB.');
+        if (partial || file.stat?.size > maxDelivery) {
+          if (!(raw as {chunked?:boolean}).chunked) throw new Error('Update the Mac daemon for page and large file reads.');
+          if (view && isText(target) && view.editor.getValue() !== await vault.read(file)) {
+            throw new Error('Save the open note before reading a partial copy.');
+          }
+          if (generation !== this.generation) throw new Error('Cancelled');
+          return await this.transfer.start(vault,file,partial ?? {path:target,pages:[],range:undefined});
+        }
         const text = view ? view.editor.getValue() :
           isText(target) && !(file.stat?.size > 240000) ? await vault.read(file) : undefined;
         if (generation !== this.generation || this.modal) throw new Error('Cancelled');

@@ -45,3 +45,12 @@ it('sends only a small standalone export and verifies bytes on the device', asyn
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('removes a small file if the turn ends during the write',async()=>{
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'glovebox-ended-')));
+  try {
+    const {readdirSync}=await import('node:fs');
+    await expect(stageDeviceFile(dir,{ok:true,path:'x.txt',base64:'YQ=='},new Set(),()=>false)).rejects.toThrow();
+    expect(readdirSync(dir)).toEqual([]);
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});

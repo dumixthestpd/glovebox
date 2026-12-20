@@ -1,6 +1,7 @@
 import { visible } from '../../../remote/attachment';
 import type { CodexDynamicToolRegistry } from './CodexDynamicToolRegistry';
 
+const readHelp = 'For specific PDF pages call mobile_read with a path like Course/Lecture.pdf#page=30,34-35 (1-based, up to 16). The result includes page text and up to four image previews. Use view_image on each pageViews preview filename in your workspace to see figures. The PDF filename preserves original figures. For large files of any type use the full path for automatic chunking, or append #bytes=0-1048575 for an inclusive zero-based range. Large and partial copies are read-only and expire at turn end. Keep the original note revision for edits.';
 export const folderInstructions = [
   'A queued proposal is pending review on the device. Report it as pending, never as saved. Do not repeat it. Continue independent work. For offline file delivery give an explicit Vault folder. For existing files read the exact path before drafting an edit. Never assume the Mac copy matches the live note.',
   'Create a requested Vault folder with mobile_mkdir, one level at a time. Use mobile_find to confirm parent paths.',
@@ -9,6 +10,7 @@ export const folderInstructions = [
 ].join(' ');
 
 export const mobileInstructions = [
+  readHelp,
   'For explicit MCP installation requests, use mobile_install_mcp for supported presets. It obtains device confirmation. Default to presets only unless the current turn explicitly allows native Codex registration. Never bypass a declined or uncertain installation.',
   'The user edits their live mobile Obsidian vault. The execution workspace is separate. Use it for code and computations only. Never write notes there or fall back to a synced copy.',
   'Use mobile_find and mobile_read for Vault files. If read returns text use mobile_replace. If read returns a filename edit that temporary workspace copy and call mobile_edit_file with the original Vault path and revision. Use mobile_deliver only to create new files.',
@@ -73,7 +75,7 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
     add('deliver', delivery, ['filename'], ['filename']);
   }
   add('find', 'Find visible device Vault file paths by optional path substring and return the active path.', ['query'], []);
-  add('read', 'Read a visible Vault file and revision. Returns text or a working filename for binary and long files up to 8 MiB. The copy expires at turn end. Omit path for active note.', ['path'], []);
+  add('read', 'Read a visible Vault file. Omit path for the active note. ' + readHelp, ['path'], []);
   const edit = ['path', 'revision', 'filename'];
   add('edit_file', 'Replace the exact existing device file reviewed by mobile_read. Supply a workspace root filename with matching extension, the original Vault path and revision. Wait for the device result.', edit, edit);
   const fields = ['path', 'revision', 'before', 'after'];
