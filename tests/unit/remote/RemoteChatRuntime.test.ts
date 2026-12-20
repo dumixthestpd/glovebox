@@ -219,3 +219,69 @@ it('keeps a Workspace stream through two consecutive tunnel drops', async () => 
   await stream.next();
   runtime.cleanup();
 });
+
+it('ends a stranded stream when reattach reports idle, then accepts the next turn once',async()=>{
+  let deliver!: (seq:number,event:QueryEvent)=>void;
+  let started!: ()=>void;
+  const sent=new Promise<void>(resolve=>{started=resolve;});
+  let turns=0;
+  const client={
+    setQueryEventHandler:(_:string,fn:typeof deliver)=>{deliver=fn;},
+    setRuntimeEventHandler:jest.fn(),setCallbackHandler:jest.fn(),
+    rpc:async(method:string)=>{
+      if(method==='runtime.create') return {runtimeId:'test',state:{}};
+      if(method==='runtime.attach') return {found:true,queryActive:false};
+      if(method==='runtime.query'){
+        if(++turns===1) started();
+        else {
+          deliver(1,{k:'chunk',chunk:{type:'text',content:'OK'}});
+          deliver(2,{k:'end'});
+        }
+      }
+      return {};
+    },
+  };
+  const runtime=new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never});
+  const run=async()=>{
+    const chunks=[];
+    for await(const chunk of runtime.query(runtime.prepareTurn({text:'test'}))) chunks.push(chunk);
+    return chunks;
+  };
+  const first=run();
+  await sent;
+  await runtime.reattach();
+  expect(await first).toEqual([expect.objectContaining({type:'error',content:expect.stringMatching(/history/i)})]);
+  expect(await run()).toEqual([{type:'text',content:'OK'}]);
+  expect(turns).toBe(2);
+  runtime.cleanup();
+},1500);
+
+it('resumes a Workspace turn after a lost acknowledgement without resending the query',async()=>{
+  let deliver!:(seq:number,event:QueryEvent)=>void;
+  let state='connected';
+  const client={
+    getState:()=>state,
+    setQueryEventHandler:(_:string,fn:typeof deliver)=>{deliver=fn;},
+    setRuntimeEventHandler:jest.fn(),setCallbackHandler:jest.fn(),
+    rpc:jest.fn(async(method:string)=>{
+      if(method==='runtime.create') return {runtimeId:'test',state:{}};
+      if(method==='runtime.query'){state='disconnected';throw new Error('lost acknowledgement');}
+      if(method==='runtime.attach'){
+        deliver(1,{k:'chunk',chunk:{type:'text',content:'resumed'}});
+        deliver(2,{k:'end'});
+        return {found:true,queryActive:false};
+      }
+      return {};
+    }),
+  };
+  const runtime=new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never});
+  const stream=runtime.query(runtime.prepareTurn({text:'request'}));
+  const pending=stream.next();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  state='connected';
+  await runtime.reattach();
+  expect((await pending).value).toMatchObject({content:'resumed'});
+  expect((await stream.next()).done).toBe(true);
+  expect(client.rpc.mock.calls.filter(([m])=>m==='runtime.query')).toHaveLength(1);
+  runtime.cleanup();
+});

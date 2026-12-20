@@ -11,13 +11,19 @@ const validId = /^[a-f0-9-]{36}$/;
 const headerLimit = 8192;
 const maxItem = 12 * 1024 * 1024;
 
+class MissingReview extends Error {
+  constructor() { super('This draft is no longer pending. Refresh to see current proposals.'); }
+}
+
 export class PendingReviews {
+  private missingTarget=false;
   private readonly folder: string;
   private readonly sources = new Map<string,{path:string; digest:string;text?:string}>();
   private liveRevision?:string;
   private revision?:{id:string;path:string;digest?:string;before:unknown;action:unknown};
 
   reset() {
+    this.missingTarget=false;
     this.revision = undefined;
     this.sources.clear();
     this.detached();
@@ -49,7 +55,13 @@ export class PendingReviews {
   }
 
   private read(id:string, full:boolean, archived=false) {
-    const fd = openSync(this.file(id)+(archived?'.archived':''), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    let fd:number;
+    try {
+      fd=openSync(this.file(id)+(archived?'.archived':''), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code==='ENOENT') throw new MissingReview();
+      throw error;
+    }
     try {
       const info = fstatSync(fd);
       if (!info.isFile() || info.nlink !== 1 || info.size > maxItem) throw new Error('Invalid review file.');
@@ -86,7 +98,18 @@ export class PendingReviews {
     return JSON.parse(data.slice(data.indexOf('\n')+1));
   }
 
-  remove(id:string) { unlinkSync(this.file(id)); }
+  remove(id:string) {
+    try { unlinkSync(this.file(id)); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code!=='ENOENT') throw error; }
+  }
+
+  dismiss(id:string,applied:boolean) {
+    if (applied) {
+      try { this.archiveSiblings(id); }
+      catch (error) { if (!(error instanceof MissingReview)) throw error; }
+    }
+    this.remove(id);
+  }
 
   private move(id:string, archive:boolean) {
     this.read(id,false,!archive);
@@ -108,6 +131,7 @@ export class PendingReviews {
       return {ok:true,id,uncertain:item.uncertain,action,path,before,after:replacement,destination,keep,filename,folder};
     }
     if (readOnly) throw new Error('Vault access is read only.');
+    if (this.missingTarget) throw new Error('The old draft is gone. Leave other reviews alone and propose a new change against the current note.');
     if (operation==='archive' || operation==='restore') {
       this.move(id,operation==='archive');
       return {ok:true,id};
@@ -142,8 +166,15 @@ export class PendingReviews {
 
   beginRevision(id?:string) {
     this.revision=undefined;
+    this.missingTarget=false;
     if (!id) return;
-    const item=this.get(id);
+    let item:PendingItem;
+    try { item=this.get(id); }
+    catch (error) {
+      if (!(error instanceof MissingReview)) throw error;
+      this.missingTarget=true;
+      return 'missing';
+    }
     if (item.uncertain) throw new Error('Check the previous save first.');
     this.revision={id,path:String(item.payload.path ?? ''),digest:item.digest,
       before:item.payload.before,action:item.payload.action};

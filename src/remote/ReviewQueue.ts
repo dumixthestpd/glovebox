@@ -3,20 +3,27 @@ import type { App } from 'obsidian';
 import { visible } from './attachment';
 import type { PendingSummary } from './pendingTypes';
 
-export function splitReviews(items:PendingSummary[],open=new Set<string>()) {
+// Freeze this pass so replacements and newly arrived proposals wait for the next one.
+export function reviewPass(ids:string[],first:string) {
+  const start=ids.indexOf(first);
+  return start<0 ? [first] : [...ids.slice(start),...ids.slice(0,start)];
+}
+
+export function splitReviews(items:PendingSummary[],open=new Set<string>(),sent=new Set<string>()) {
   const newest = new Map<string,PendingSummary>();
   for (const item of items) {
     const group=item.revisionGroup;
     if (group && !item.uncertain && (newest.get(group)?.created ?? -1)<=item.created) newest.set(group,item);
   }
-  const current:PendingSummary[]=[], earlier:PendingSummary[]=[];
+  const current:PendingSummary[]=[], earlier:PendingSummary[]=[], awaiting:PendingSummary[]=[];
   for (const item of items) {
     if (open.has(item.id)) continue;
+    if (sent.has(item.id)) { awaiting.push(item); continue; }
     const group=item.revisionGroup;
     if (group && !item.uncertain && newest.get(group)!==item) earlier.push(item);
     else current.push(item);
   }
-  return {current,earlier:earlier.sort((a,b)=>b.created-a.created)};
+  return {current,awaiting,earlier:earlier.sort((a,b)=>b.created-a.created)};
 }
 
 // A changed base requires a fresh proposal. Never send local note contents to the queue.

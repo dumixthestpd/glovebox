@@ -166,3 +166,10 @@ describe('encodeCodexTurn', () => {
     });
   });
 });
+
+it('includes source lines for a passage selected across a split',()=>{
+  const result=encodeCodexTurn({text:'why?',editorSelection:{notePath:'Notes/Lesson.md',
+    selectedText:'alpha\nbeta',startLine:4,lineCount:2,mode:'selection'}});
+  expect(result.prompt).toContain('Notes/Lesson.md:4-5');
+  expect(result.persistedContent).toBe('why?');
+});

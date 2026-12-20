@@ -241,7 +241,11 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.capabilities = options.capabilities;
     this.onDisposed = options.onDisposed ?? null;
     this.stopWatching = this.client.onConnectionChange?.(state => {
-      if (state === 'disconnected' && !this.isBackgroundTurn() && (this.grant || this.authorizing)) {
+      if (state === 'offline') {
+        this.activeQueue?.push({k:'err',error:'Mac connection unavailable. The turn may still be running. Check history and reviews before sending again.'});
+        this.activeQueue?.close();
+      }
+      if ((state === 'disconnected' || state === 'offline') && !this.isBackgroundTurn() && (this.grant || this.authorizing)) {
         this.canceledGeneration++;
         this.activeQueue?.close();
         this.releaseRuntime(false);
@@ -351,7 +355,8 @@ export class RemoteChatRuntime implements ChatRuntime {
       } catch (error) {
         // A lost acknowledgement does not mean the Mac rejected the turn.
         // Never resubmit. The reconnect hook will attach to the original runtime.
-        if (!this.isBackgroundTurn() || this.client.getState() === 'connected') throw error;
+        const state = this.client.getState?.();
+        if (this.runtimeId !== runtimeId || (state !== 'disconnected' && state !== 'connecting')) throw error;
       }
 
       for (;;) {
@@ -638,6 +643,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     const runtimeId = this.runtimeId;
     if (!runtimeId || this.disposed) return;
     try {
+      const waiting=this.activeQueue;
       const result = await this.client.rpc<RuntimeAttachResult>('runtime.attach', {
         runtimeId,
         fromSeq: this.lastEventSeq,
@@ -652,6 +658,10 @@ export class RemoteChatRuntime implements ChatRuntime {
         this.activeQueue?.close();
         this.activeQueue = null;
         return;
+      }
+      // Replay arrives before the attach response. A replayed end wins over this fallback.
+      if (result.queryActive===false && waiting && this.activeQueue===waiting) {
+        waiting.push({k:'err',error:'The Mac is idle. Check chat history and Vault reviews before retrying. Your next message can be sent now.'});
       }
       if (this.stopPending && result.queryActive) this.client.notify({t: 'q.cancel', runtimeId});
       if (result.state) this.applyState(result.state);

@@ -26,7 +26,18 @@ export class SelectionController {
   private storedSelection: StoredSelection | null = null;
   private inputHandoffGraceUntil: number | null = null;
   private pollInterval: number | null = null;
+  private previewMarks: HTMLElement[] = [];
+  private sourceView?: MarkdownView;
+  private inChatPane = false;
+  // Capture before a tap on the Obsidian tab header can collapse the DOM range.
+  private readonly captureBeforeSwitch = (event: PointerEvent) => {
+    const source = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (source && event.target && !source.containerEl.contains(event.target as Node)) {
+      this.focusScopePointerDownHandler();
+    }
+  };
   private readonly focusScopePointerDownHandler = () => {
+    if (this.app.workspace.getActiveViewOfType(MarkdownView)) this.poll();
     if (!this.storedSelection) return;
     this.inputHandoffGraceUntil = Date.now() + INPUT_HANDOFF_GRACE_MS;
   };
@@ -52,6 +63,7 @@ export class SelectionController {
 
   start(): void {
     if (this.pollInterval) return;
+    this.inputEl.ownerDocument?.addEventListener?.('pointerdown', this.captureBeforeSwitch, true);
     this.inputEl.addEventListener('pointerdown', this.focusScopePointerDownHandler);
     for (const focusScopeEl of this.focusScopeEls) {
       if (focusScopeEl !== this.inputEl) {
@@ -67,6 +79,7 @@ export class SelectionController {
       window.clearInterval(this.pollInterval);
       this.pollInterval = null;
     }
+    this.inputEl.ownerDocument?.removeEventListener?.('pointerdown', this.captureBeforeSwitch, true);
     this.inputEl.removeEventListener('pointerdown', this.focusScopePointerDownHandler);
     for (const focusScopeEl of this.focusScopeEls) {
       if (focusScopeEl !== this.inputEl) {
@@ -88,12 +101,24 @@ export class SelectionController {
   private poll(): void {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
     if (!view) {
-      // Keep the captured selection only while focus is transitioning into
-      // the chat UI; any other leaf switch should drop stale prompt context.
+      // Tapping an Obsidian tab header activates the leaf without focusing any input.
+      if (this.storedSelection && this.app.workspace.activeLeaf?.view.containerEl.contains(this.inputEl)) {
+        if (!this.isCurrentSelection()) { this.clear(); return; }
+        if (!this.inChatPane) {
+          this.inChatPane = true;
+          this.showHighlight();
+        }
+        this.inputHandoffGraceUntil = null;
+        return;
+      }
+      this.inChatPane = false;
       this.clearWhenMarkdownContextIsUnavailable();
       return;
     }
 
+    this.inChatPane = false;
+    if (this.sourceView && this.sourceView !== view) this.clear();
+    this.sourceView = view;
     // Reading/preview mode has no usable CM6 selection — use DOM selection instead
     if (view.getMode() === 'preview') {
       this.pollReadingMode(view);
@@ -289,7 +314,7 @@ export class SelectionController {
   }
 
   private isNativePreviewSelectionVisible(ranges: Range[]): boolean {
-    if (this.isFocusWithinChatSidebar()) {
+    if (this.inChatPane || this.isFocusWithinChatSidebar()) {
       return false;
     }
 
@@ -359,13 +384,37 @@ export class SelectionController {
       // Native selection not visible (e.g., input has focus) — show mock
       const validRanges = sel.domRanges.filter(r => r.startContainer.isConnected);
       const HighlightCtor = this.highlightConstructor;
-      if (validRanges.length && HighlightCtor) {
-        this.cssHighlights?.set(HIGHLIGHT_KEY, new HighlightCtor(...validRanges));
+      if (validRanges.length && HighlightCtor && this.cssHighlights) {
+        this.cssHighlights.set(HIGHLIGHT_KEY, new HighlightCtor(...validRanges));
+      } else if (validRanges.length && this.sourceView) {
+        // Older WebViews have no CSS Highlight registry. Leave rendered text untouched.
+        const pane = this.sourceView.containerEl?.querySelector?.<HTMLElement>('.markdown-preview-view');
+        if (!pane) return;
+        this.clearPreviewMarks();
+        const box = pane.getBoundingClientRect();
+        for (const range of validRanges) {
+          for (const rect of Array.from(range.getClientRects())) {
+            if (!rect.width || !rect.height) continue;
+            const mark = pane.createDiv({ cls: 'pocket-codex-reading-mark', attr: { 'aria-hidden': 'true' } });
+            mark.setCssProps({
+              left: (rect.left - box.left + pane.scrollLeft) + 'px',
+              top: (rect.top - box.top + pane.scrollTop) + 'px',
+              width: rect.width + 'px', height: rect.height + 'px',
+            });
+            this.previewMarks.push(mark);
+          }
+        }
       }
     }
   }
 
+  private clearPreviewMarks(): void {
+    for (const mark of this.previewMarks) mark.remove();
+    this.previewMarks = [];
+  }
+
   private clearHighlight(): void {
+    this.clearPreviewMarks();
     if (this.storedSelection?.editorView) {
       hideSelectionHighlight(this.storedSelection.editorView);
     }
@@ -402,7 +451,20 @@ export class SelectionController {
   // Context Access
   // ============================================
 
+  private isCurrentSelection(): boolean {
+    const s = this.storedSelection;
+    if (!s) return false;
+    if (this.sourceView && (this.sourceView.file?.path !== s.notePath ||
+        this.sourceView.containerEl?.isConnected === false)) return false;
+    const doc = s.editorView?.state.doc;
+    if (doc && s.from !== undefined && s.to !== undefined) {
+      return s.to <= doc.length && doc.sliceString(s.from, s.to) === s.selectedText;
+    }
+    return true;
+  }
+
   getContext(): EditorSelectionContext | null {
+    if (this.storedSelection && !this.isCurrentSelection()) this.clear();
     if (!this.storedSelection) return null;
     return {
       notePath: this.storedSelection.notePath,
@@ -422,6 +484,8 @@ export class SelectionController {
   // ============================================
 
   clear(): void {
+    this.inChatPane = false;
+    this.sourceView = undefined;
     this.inputHandoffGraceUntil = null;
     this.clearHighlight();
     this.storedSelection = null;

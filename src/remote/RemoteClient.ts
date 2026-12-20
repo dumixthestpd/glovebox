@@ -31,7 +31,7 @@ type RuntimeEventHandler = (kind: string, payload: unknown) => void;
 type CallbackHandler = (kind: CallbackKind, payload: unknown) => Promise<unknown>;
 type ConnectionListener = (state: RemoteConnectionState) => void;
 
-export type RemoteConnectionState = 'disconnected' | 'connecting' | 'connected';
+export type RemoteConnectionState = 'disconnected' | 'connecting' | 'connected' | 'offline';
 
 interface PendingRpc {
   resolve: (result: unknown) => void;
@@ -39,12 +39,11 @@ interface PendingRpc {
 }
 
 const RECONNECT_BASE_MS = 800;
-const RECONNECT_MAX_MS = 15_000;
+const MAX_RETRIES = 3;
+const HANDSHAKE_MS = 4000;
+const UNREACHABLE = 'Cannot reach the Mac after 3 retries. Check EasyTier and Glovebox on the Mac, then try again.';
 const RPC_TIMEOUT_MS = 120_000;
-// How long a caller waits for the socket to come up before failing with a
-// clear "can't reach the daemon" error instead of hanging forever (the silent
-// hang that looks like "endlessly gathering thoughts" when Tailscale is off or
-// the Mac daemon isn't running).
+// Deadline for a health probe on an established socket.
 const CONNECT_TIMEOUT_MS = 12_000;
 const CLIENT_ID_STORAGE_KEY = 'claudian-praetor.remoteClientId';
 
@@ -73,6 +72,7 @@ export class RemoteClient {
   private handshakeTimer: number | null = null;
   private checking?: WebSocket;
   private idleTimer?: number;
+  private stableTimer?: number;
   private received = 0;
 
   private scheduleHealthCheck(): void {
@@ -98,6 +98,7 @@ export class RemoteClient {
   private onReconnected: (() => void) | null = null;
 
   private reconnectAttempt = 0;
+  private needsReattach = false;
   private reconnectTimer: number | null = null;
   private closedByUser = false;
   private connectWaiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
@@ -107,9 +108,9 @@ export class RemoteClient {
       || this.config.url !== config.url;
     if (changed) this.pendingDisposals.clear();
     this.config = config;
-    if (changed && this.ws) {
-      this.teardownSocket();
-      this.scheduleReconnect(0);
+    if (changed && (this.ws || this.reconnectTimer !== null)) {
+      this.close();
+      if (config.url) void this.ensureConnected().catch(() => undefined);
     }
   }
 
@@ -150,7 +151,7 @@ export class RemoteClient {
   checkConnection(): void {
     if (!this.config?.url || this.closedByUser) return;
     if (this.state !== 'connected') {
-      if (this.state === 'disconnected') void this.ensureConnected().catch(() => undefined);
+      if (this.state === 'disconnected' || this.state === 'offline') void this.ensureConnected().catch(() => undefined);
       return;
     }
     const socket = this.ws;
@@ -165,32 +166,31 @@ export class RemoteClient {
   }
 
   async ensureConnected(): Promise<void> {
-    if (this.state === 'connected' && this.helloDone) return;
+    if (this.state === 'connected' && this.helloDone) {
+      if (this.ws?.readyState === WebSocket.OPEN) return;
+      this.handleDisconnect();
+    }
     if (!this.config?.url) {
       throw new Error("Remote daemon is not configured. Pair this device from Glovebox settings on your Mac.");
     }
 
     this.closedByUser = false;
-    if (this.state === 'disconnected') {
-      this.openSocket();
-    }
-
-    await new Promise<void>((resolve, reject) => {
-      const waiter = { resolve, reject };
-      const timeout = window.setTimeout(() => {
-        this.connectWaiters = this.connectWaiters.filter((w) => w !== waiter);
-        reject(new Error(
-          `Can't reach the daemon at ${this.config?.url}. Check your private network and the Glovebox daemon on your host.`,
-        ));
-      }, CONNECT_TIMEOUT_MS);
-      waiter.resolve = () => { window.clearTimeout(timeout); resolve(); };
-      waiter.reject = (e: Error) => { window.clearTimeout(timeout); reject(e); };
-      this.connectWaiters.push(waiter);
+    await new Promise<void>((resolve,reject) => {
+      this.connectWaiters.push({resolve,reject});
+      // All callers share one connection cycle, including its backoff and limit.
+      if (!this.ws && this.reconnectTimer === null && this.state !== 'connecting') {
+        this.reconnectAttempt = 0;
+        this.openSocket();
+      }
     });
   }
 
   async rpc<TResult>(method: string, params: unknown): Promise<TResult> {
     await this.ensureConnected();
+    if (this.ws?.readyState !== WebSocket.OPEN) {
+      if (this.state === 'connected') this.handleDisconnect();
+      throw new Error('Mac disconnected before sending the request.');
+    }
     const id = this.nextRpcId++;
     const msg: ClientMessage = { t: 'rpc', id, method, params };
 
@@ -202,7 +202,7 @@ export class RemoteClient {
           this.handleDisconnect();
         }
         reject(new Error(`Remote call ${method} timed out`));
-      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 30_000 : method === 'daemon.status' ? CONNECT_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 30_000 : method === 'runtime.attach' ? 8_000 : method === 'daemon.status' ? CONNECT_TIMEOUT_MS : RPC_TIMEOUT_MS);
 
       this.pendingRpcs.set(id, {
         resolve: (result) => {
@@ -244,7 +244,7 @@ export class RemoteClient {
 
   close(): void {
     this.closedByUser = true;
-    if (this.reconnectTimer) {
+    if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
@@ -255,7 +255,7 @@ export class RemoteClient {
 
   private openSocket(): void {
     if (!this.config) return;
-    if (this.reconnectTimer) {
+    if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
@@ -264,15 +264,15 @@ export class RemoteClient {
     try {
       ws = new WebSocket(this.config.url);
     } catch (err) {
+      this.setState('offline');
       this.failWaiters(err instanceof Error ? err : new Error(String(err)));
-      this.setState('disconnected');
       return;
     }
 
     this.ws = ws;
     this.handshakeTimer = window.setTimeout(() => {
       if (ws === this.ws && !this.helloDone) this.handleDisconnect();
-    }, CONNECT_TIMEOUT_MS);
+    }, HANDSHAKE_MS);
     ws.onopen = () => {
       if (!this.config || ws !== this.ws) return;
       const hello: ClientMessage = {
@@ -281,7 +281,7 @@ export class RemoteClient {
         clientId: this.clientId,
         clientInfo: this.getClientInfo(),
       };
-      ws.send(JSON.stringify(hello));
+      try { ws.send(JSON.stringify(hello)); } catch { this.handleDisconnect(); }
     };
     ws.onmessage = (event) => {
       if (ws === this.ws) this.handleMessage(String(event.data));
@@ -314,8 +314,10 @@ export class RemoteClient {
           vaultName: msg.vaultName,
           providers: msg.providers,
         };
-        const wasReconnect = this.reconnectAttempt > 0;
-        this.reconnectAttempt = 0;
+        const wasReconnect = this.needsReattach || this.reconnectAttempt > 0;
+        this.needsReattach = false;
+        // A handshake alone does not prove that a runtime can be reattached.
+        this.stableTimer = window.setTimeout(() => { this.reconnectAttempt = 0; }, 15_000);
         this.scheduleHealthCheck();
         this.setState('connected');
         this.flushDisposals();
@@ -327,7 +329,7 @@ export class RemoteClient {
         this.closedByUser = true; // not paired/protocol mismatch: don't retry-loop
         this.failWaiters(new Error(`Daemon rejected connection: ${msg.error}`));
         this.teardownSocket();
-        this.setState('disconnected');
+        this.setState('offline');
         break;
       }
       case 'rpc.ok': {
@@ -378,25 +380,28 @@ export class RemoteClient {
   }
 
   private handleDisconnect(): void {
+    if (this.helloDone) this.needsReattach = true;
     this.teardownSocket();
     const error = new Error("Connection to the Glovebox daemon was lost");
     for (const pending of this.pendingRpcs.values()) pending.reject(error);
     this.pendingRpcs.clear();
-    this.setState('disconnected');
-
-    if (!this.closedByUser) {
-      this.scheduleReconnect();
-    } else {
+    if (this.closedByUser) {
+      this.setState('disconnected');
       this.failWaiters(error);
+      return;
     }
+    if (this.reconnectAttempt >= MAX_RETRIES) {
+      this.setState('offline');
+      this.failWaiters(new Error(UNREACHABLE));
+      return;
+    }
+    this.scheduleReconnect();
+    this.setState('disconnected');
   }
 
-  private scheduleReconnect(delayOverride?: number): void {
-    if (this.reconnectTimer) return;
-    const delay = delayOverride ?? Math.min(
-      RECONNECT_MAX_MS,
-      RECONNECT_BASE_MS * 2 ** Math.min(this.reconnectAttempt, 5),
-    );
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer !== null) return;
+    const delay = RECONNECT_BASE_MS * 2 ** this.reconnectAttempt;
     this.reconnectAttempt++;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
@@ -411,6 +416,7 @@ export class RemoteClient {
 
   private teardownSocket(): void {
     window.clearTimeout(this.idleTimer);
+    window.clearTimeout(this.stableTimer);
     this.clearHandshake();
     this.helloDone = false;
     const ws = this.ws;
@@ -446,7 +452,8 @@ export class RemoteClient {
 
   private send(msg: ClientMessage): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
+      const payload = JSON.stringify(msg);
+      try { this.ws.send(payload); } catch { this.handleDisconnect(); }
     }
   }
 

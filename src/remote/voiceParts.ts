@@ -39,3 +39,18 @@ export async function recognizeParts(parts: Float32Array[], saved: string[],
   }
   return result;
 }
+
+export function recordingLabel(seconds:number) {
+  return 'Stop ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+}
+
+async function decodeMono(clip:Blob) {
+  const decoder=new OfflineAudioContext(1,1,16000);
+  const audio=await decoder.decodeAudioData(await clip.arrayBuffer());
+  return audio.getChannelData(0);
+}
+
+export async function decodeRecording(clip:Blob,decode=decodeMono) {
+  if (!clip.size) throw new Error('The recording is empty.');
+  return audioParts(await decode(clip));
+}

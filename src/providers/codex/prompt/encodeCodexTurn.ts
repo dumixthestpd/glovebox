@@ -25,8 +25,10 @@ export function encodeCodexTurn(request: ChatTurnRequest): PreparedChatTurn {
   }
 
   if (request.editorSelection?.selectedText) {
+    const { startLine, lineCount } = request.editorSelection;
+    const lines = startLine ? ':' + startLine + (lineCount && lineCount > 1 ? '-' + (startLine + lineCount - 1) : '') : '';
     sections.push(
-      `\n[Editor selection from ${request.editorSelection.notePath || 'current note'}:\n${request.editorSelection.selectedText}\n]`,
+      `\n[Editor selection from ${request.editorSelection.notePath || 'current note'}${lines}:\n${request.editorSelection.selectedText}\n]`,
     );
   }
 

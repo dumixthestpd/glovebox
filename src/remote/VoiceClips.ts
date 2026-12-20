@@ -7,6 +7,7 @@ export type Clip = {
   type:string;
   parts:string[];
   completed?:number;
+  chunkCount?:number;
 };
 
 export function clipStore(app:App) {
@@ -19,26 +20,39 @@ export function clipStore(app:App) {
   const name = 'glovebox-voice-' + namespace;
   async function transaction<T>(mode:IDBTransactionMode, request:(s:IDBObjectStore)=>IDBRequest<T>) {
     const db = await new Promise<IDBDatabase>((resolve,reject)=>{
-      const req = indexedDB.open(name,1);
-      req.onupgradeneeded = () => req.result.createObjectStore('clips',{keyPath:'id'});
+      const req = indexedDB.open(name,2);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('clips')) req.result.createObjectStore('clips',{keyPath:'id'});
+        req.result.createObjectStore('audio');
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
     try {
       return await new Promise<T>((resolve,reject)=>{
-        const tx = db.transaction('clips',mode);
+        const tx = db.transaction(['clips','audio'],mode);
         const req = request(tx.objectStore('clips'));
         tx.oncomplete = () => resolve(req.result);
         tx.onabort = () => reject(tx.error);
       });
     } finally { db.close(); }
   }
-  const remove = (id:string) => transaction('readwrite',s=>s.delete(id));
+  const range = (id:string) => IDBKeyRange.bound([id,0],[id,Infinity]);
+  const erase = (s:IDBObjectStore,id:string) => {
+    s.transaction.objectStore('audio').delete(range(id));
+    return s.delete(id);
+  };
+  const remove = (id:string) => transaction('readwrite',s=>erase(s,id));
   // A single read/write transaction also migrates older per-Vault databases.
-  async function latest(clip?:Clip) {
+  async function latest(clip?:Clip,chunk?:ArrayBuffer) {
     let chosen:Omit<Clip,'bytes'> | undefined;
     await transaction('readwrite',s=>{
-      if (clip) s.put(clip);
+      if (clip) {
+        const audio=s.transaction.objectStore('audio');
+        if (chunk && clip.chunkCount) audio.add(chunk,[clip.id,clip.chunkCount-1]);
+        if (!clip.chunkCount) audio.delete(range(clip.id));
+        s.put(clip.chunkCount ? {...clip,bytes:new ArrayBuffer(0)} : clip);
+      }
       const cursor=s.openCursor();
       cursor.onsuccess=()=>{
         const row=cursor.result;
@@ -46,9 +60,9 @@ export function clipStore(app:App) {
         const entry=row.value as Clip;
         if (!chosen || entry.created>chosen.created ||
             (entry.created===chosen.created && (entry.id===clip?.id || chosen.id!==clip?.id))) {
-          if (chosen) s.delete(chosen.id);
+          if (chosen) erase(s,chosen.id);
           chosen={id:entry.id,created:entry.created,parts:entry.parts,type:entry.type,completed:entry.completed};
-        } else row.delete();
+        } else erase(s,entry.id);
         row.continue();
       };
       return cursor;
@@ -56,13 +70,21 @@ export function clipStore(app:App) {
     return chosen ? [chosen] : [];
   }
   const put = async (clip:Clip) => { await latest(clip); };
+  const append = async (meta:Pick<Clip,'id'|'created'|'type'>,index:number,bytes:ArrayBuffer) => {
+    await latest({...meta,parts:[],bytes:new ArrayBuffer(0),chunkCount:index+1},bytes);
+  };
   const list = () => latest();
   const get = async (id:string):Promise<Clip> => {
     const c = await transaction('readonly',s=>s.get(id)) as Clip | undefined;
     if (!c) throw new Error('Recording no longer available.');
+    if (c.chunkCount) {
+      const chunks=await transaction('readonly',s=>s.transaction.objectStore('audio').getAll(range(id))) as ArrayBuffer[];
+      if (chunks.length!==c.chunkCount) throw new Error('Recording changed. Reopen Latest recording.');
+      c.bytes=await new Blob(chunks).arrayBuffer();
+    }
     return c;
   };
-  return {list,get,put,remove};
+  return {list,get,put,remove,append};
 }
 
 export function showClips(app:App,store:ReturnType<typeof clipStore>, retry:(clip:Clip)=>void, busy:()=>boolean) {

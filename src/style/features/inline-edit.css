@@ -3,7 +3,7 @@
 /* Selection highlight (shared by inline edit and chat) */
 .cm-line .pocket-codex-selection-highlight,
 .pocket-codex-selection-highlight.pocket-codex-selection-highlight {
-  background: var(--text-selection);
+  background: hsla(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%), 0.32);
   border-radius: 2px;
   padding: 3px 0;
   margin: -3px 0;
@@ -11,7 +11,16 @@
 
 /* Preview mode selection highlight via CSS Custom Highlight API */
 ::highlight(pocket-codex-selection) {
-  background: var(--text-selection);
+  background: hsla(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%), 0.32);
+}
+
+/* Older Android WebViews lack CSS custom highlights and color-mix. */
+.pocket-codex-reading-mark {
+  position: absolute;
+  pointer-events: none;
+  background: hsla(var(--accent-h, 258), var(--accent-s, 88%), var(--accent-l, 66%), 0.32);
+  border-radius: 2px;
+  z-index: 1;
 }
 
 /* CM6 widget container - ensure transparent background */
@@ -367,7 +376,7 @@ body.pocket-codex-mobile .pocket-codex-selection-review button {
   border-radius: var(--radius-m);
   white-space: normal;
   font: var(--font-ui-small) var(--font-interface);
-  max-height: min(77vh, var(--review-available, 56vh));
+  max-height: var(--review-available, 80vh);
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
@@ -538,10 +547,32 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
   background: var(--background-modifier-hover);
 }
 
-@media (max-height: 520px) {
-  .pocket-codex-inline-review {
-    max-height: min(64vh, var(--review-available, 64vh));
-  }
+.pocket-codex-review-grip {
+  flex: 0 0 24px;
+  order: 1;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  background: var(--background-secondary);
+}
+
+.pocket-codex-docked-review .pocket-codex-review-grip {
+  order: -1;
+}
+
+.pocket-codex-review-grip::before {
+  content: '';
+  width: 46px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--text-faint);
+}
+
+.pocket-codex-review-grip:focus-visible::before,
+.pocket-codex-review-grip:active::before {
+  background: var(--interactive-accent);
 }
 
 .cm-editor > .pocket-codex-inline-review.pocket-codex-docked-review {
@@ -549,6 +580,6 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
   z-index: 10;
   inset-inline: var(--size-4-2);
   bottom: 0;
-  max-height: min(60vh, var(--review-available, 56vh));
+  max-height: var(--review-available, 80vh);
   box-shadow: var(--shadow-s);
 }

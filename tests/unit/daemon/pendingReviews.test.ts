@@ -121,3 +121,16 @@ test('oldest archives can expire at capacity without losing active reviews',()=>
   expect(q.list()).toHaveLength(256);
   expect(()=>q.add({action:'mkdir',path:'over'})).toThrow();
 });
+
+test('an archived revision target gives a recoverable error without exposing the Mac path',()=>{
+  const q=new PendingReviews(dir,'stale','vault');
+  const id=q.add({action:'mkdir',path:'folder'}).id;
+  q.manage({operation:'archive',id},false);
+  expect(q.beginRevision(id)).toBe('missing');
+  expect(()=>q.get(id)).toThrow(/no longer pending/i);
+  expect(()=>q.dismiss(id,true)).not.toThrow();
+  expect(()=>q.beginRevision('../bad')).toThrow('Invalid review');
+  expect(q.list()).toEqual([]);
+  q.manage({operation:'restore',id},false);
+  expect(()=>q.beginRevision(id)).not.toThrow();
+});

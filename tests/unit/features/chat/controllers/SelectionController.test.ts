@@ -152,6 +152,32 @@ describe('SelectionController', () => {
     expect(showSelectionHighlight).toHaveBeenCalledWith(editorView, 0, 4);
   });
 
+  it('retains and highlights the passage when the chat tab is active without input focus',()=>{
+    controller.start();
+    jest.advanceTimersByTime(250);
+    app.workspace.getActiveViewOfType.mockReturnValue(null);
+    app.workspace.activeLeaf={view:{containerEl:focusScopeEl}};
+    jest.advanceTimersByTime(3000);
+    expect(controller.getContext()?.selectedText).toBe('selected text');
+    expect(showSelectionHighlight).toHaveBeenCalledTimes(1);
+    app.workspace.activeLeaf={view:{containerEl:createMockEventTarget()}};
+    jest.advanceTimersByTime(250);
+    expect(controller.getContext()).toBeNull();
+  });
+
+  it('captures a quick selection before a tap moves focus off the note',()=>{
+    controller.start();
+    inputEl.trigger('pointerdown');
+    app.workspace.getActiveViewOfType.mockReturnValue(null);
+    app.workspace.activeLeaf={view:{containerEl:focusScopeEl}};
+    jest.advanceTimersByTime(1700);
+    expect(controller.getContext()?.startLine).toBe(1);
+    const source=editorView.state;
+    source.doc={sliceString:()=> 'edited'};
+    jest.advanceTimersByTime(250);
+    expect(controller.getContext()).toBeNull();
+  });
+
   it('clears selection immediately when deselected without input handoff intent', () => {
     controller.start();
     jest.advanceTimersByTime(250);

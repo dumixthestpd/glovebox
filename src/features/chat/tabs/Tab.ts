@@ -677,7 +677,11 @@ export function createTab(options: TabCreateOptions): TabData {
           return false;
         }
         void input.sendMessage({content,revisesReviewId,images:[],editorContextOverride:null,
-          browserContextOverride:null,canvasContextOverride:null}).catch(()=>new Notice('Could not send. The original draft is still pending.'));
+          browserContextOverride:null,canvasContextOverride:null}).catch(()=>{
+            plugin.app.saveLocalStorage('glovebox.revision.'+revisesReviewId,null);
+            contentEl.ownerDocument.defaultView?.dispatchEvent(new Event('glovebox-revision-state'));
+            new Notice('Could not send. The original draft is still pending.');
+          });
         plugin.app.workspace.iterateAllLeaves(leaf=>{
           if (leaf.view.containerEl.contains(contentEl)) void plugin.app.workspace.revealLeaf(leaf);
         });

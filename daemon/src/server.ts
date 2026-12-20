@@ -329,8 +329,7 @@ export class PocketCodexServer {
       if (method === 'review.list') return reviews.list();
       if (method === 'review.get') return reviews.get(id);
       if (method === 'review.remove') {
-        if ((params as {applied?:boolean}).applied) reviews.archiveSiblings(id);
-        reviews.remove(id);
+        reviews.dismiss(id,(params as {applied?:boolean}).applied===true);
         return {ok:true};
       }
       throw new Error('Unknown review action.');
@@ -781,9 +780,10 @@ export class PocketCodexServer {
     }
 
     host.reviews?.reset();
-    if (params.revisesReviewId && !params.vaultReadOnly) host.reviews?.beginRevision(params.revisesReviewId);
+    const missingReview=params.revisesReviewId && !params.vaultReadOnly &&
+      host.reviews?.beginRevision(params.revisesReviewId)==='missing';
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
-    host.deferReviews = params.deferReviews === true;
+    host.deferReviews = !!missingReview || params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
     host.queryRunning = true;
     host.activeQueryGrant = params.sessionGrant;
@@ -795,6 +795,12 @@ export class PocketCodexServer {
         await releaseIdleWriter(this.hosts, host);
         if (this.hosts.get(host.runtimeId) !== host) return;
         const prepared = host.runtime.prepareTurn(request);
+        if (missingReview) {
+          prepared.prompt='The linked proposal is no longer pending. Use the supplied draft and feedback, read the current device source first and submit a fresh proposal if still needed. Preserve newer work. Leave other review entries alone. Ask about ambiguous overlap.\n\n'+prepared.prompt;
+          this.sendEvent(host,'reviewsChanged',null);
+          this.emit(host,{k:'chunk',chunk:{type:'text',
+            content:'\n\n_The previous draft is no longer pending. Checking your feedback against the current note._\n\n'}});
+        }
         this.emit(host, { k: 'prepared', prepared: preparedTurnToWire(prepared) });
 
         const options = queryOptionsFromWire(params.options);

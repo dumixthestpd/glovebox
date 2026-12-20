@@ -31,9 +31,11 @@ On mobile, the default is a main editor tab. In **Settings → Glovebox → Gene
 
 The commands **Open chat in a tab**, **Open chat beside the editor** and **Open chat in the right sidebar** also save the choice. They move the current chat with its draft. Use the tab’s close control to close the view. The + inside Glovebox starts another conversation. On versions that cannot move live views, save the draft and reopen Glovebox.
 
+Glovebox retries a lost Mac connection three times after 0.8, 1.6 and 3.2 seconds. Connection attempts share the same retry budget. After a lasting outage, check history and reviews before trying again. Reconnecting resumes the existing turn without resending the original request. A rejected pairing requires fixing the pairing first.
+
 ## Device file review
 
-**Accept** saves one edit on the device and verifies the result. **Request changes** sends feedback to the same turn without saving. **Reject** closes the proposal. These decisions apply to text, file replacements and new attachments.
+**Accept** saves one edit on the device and verifies the result. Accept, confirmed Discard and submitted feedback advance to the next pending item in the original list, wrapping once. **Keep for later** exits. New arrivals wait for your next pass. Drag the comparison handle to resize it or double-click to fit. With the handle focused, use the arrow keys to resize or Enter to fit. **Request changes** sends feedback to the same turn without saving. **Reject** closes the proposal. These decisions apply to text, file replacements and new attachments.
 
 - `mobile_find` lists visible Vault files and folders. `mobile_read` returns a revision for the most recently read file. Use `mobile_replace` for a unique text passage, including CSV and Canvas text.
 - For binary or long files, reading sends a temporary working copy to the paired host. `mobile_edit_file` proposes a same-extension replacement at the original device path. The host attempts to remove staged inputs when the turn ends. Agent-created outputs can persist. Keep sensitive data off untrusted hosts.
@@ -64,7 +66,7 @@ Choose **Vault · Write** in the mobile composer to set access for this chat. Th
 
 Open **Review → Open edit** to return to an active inline proposal. The diff scrolls between the heading and action buttons. **Later** sends the proposal to the Mac queue. Use **Review** to see live edits and queued proposals together or defer future Write proposals. The Mac stores pending proposals per paired client and Vault until saved or discarded. They can include full file contents. Review them after reconnecting. Only new Markdown and text files with explicit destination folders support batch preview. Existing files require a matching source read in that turn and a fresh content check at review. Offline reads still need the device. If a save acknowledgment was lost, check the destination first.
 
-Development build 0.1.0-dev.25 uses the dev.25 Mac daemon for grouped reviews and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
+Development build 0.1.0-dev.26 uses the dev.26 Mac daemon for grouped reviews and a Codex build with named permission profiles. Tested with Codex CLI 0.177.3. Update the host first. See [Migration and rollback](MIGRATION.md).
 
 The first conversation in a new Vault creates an empty `~/Glovebox/<name>/workspace/`. All tabs in that Vault share one selection. A separate device using the same name starts with a separate project unless the Mac owner links it. The project UUID and device bindings live in `~/.glovebox/projects/<uuid>/project.json`. The adjacent `codex/` is a private CODEX_HOME with its own config, sessions, archives and databases. It links the host login. The Mac desktop settings and skills are no longer linked. Keep the private state off Vault sync.
 
@@ -89,11 +91,11 @@ Use real subfolders of Documents, Desktop, Downloads, Developer or Projects. Hid
 
 ## Mobile dictation
 
-Tap **Voice** and allow microphone access. **Stop** transcribes, **Cancel** stops processing and keeps the recording. Recording stops after 115 seconds. **Audio** lets you choose a recording if microphone access fails.
+Tap **Voice** and allow microphone access. **Stop** transcribes, **Cancel** stops processing and keeps the recording. There is no elapsed-time cutoff. Keep the chat visible. Hiding the app or starting authorization stops capture. Device memory and available storage limit long recordings. **Audio** lets you choose a file up to 16 MiB if microphone access fails.
 
 **More → Latest recording** keeps one recording, including any partial transcript, per Vault on this device. Opening the composer prunes older recordings. Starting a new recording replaces the previous one when the new audio is stored. You can play, retry, reinsert or delete it. Device storage is outside synced notes.
 
-**More → Vault reviews** groups versions of the same passage and source snapshot under **Earlier drafts**. Use **Review inline** to compare a changed note. An unchanged, uniquely matched passage can be approved against the current note. For overlapping changes, choose **Request changes**, enter your instructions and tap **Send to current chat**. Requesting changes keeps the previous draft until the replacement is queued or saved.
+**More → Vault reviews** groups versions of the same passage and source snapshot under **Earlier drafts**. Use **Review inline** to compare a changed note. An unchanged, uniquely matched passage can be approved against the current note. For overlapping changes, choose **Request changes**, enter your instructions and tap **Send to current chat**. Sending feedback moves the draft out of the pending count immediately. Under **Awaiting revision**, use **Return to pending** to bring it back if needed. If the draft disappears while you are typing, the agent gets your feedback and checks the current note before proposing another change.
 
 Ask the agent to list, inspect, revise, archive or restore drafts with `mobile_review`. Read mode permits inspection only. Direct revision replaces the proposed text on its original base. The agent has no approval action. Archive history expires oldest first when the queue needs space (256 entries or 128 MiB per paired Vault).
 

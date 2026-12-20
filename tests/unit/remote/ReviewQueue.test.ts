@@ -1,4 +1,4 @@
-import { reviewPassage, splitReviews } from '@/remote/ReviewQueue';
+import { reviewPass, reviewPassage, splitReviews } from '@/remote/ReviewQueue';
 
 test('preserves dependent files and uncertain edits while collapsing prior versions',()=>{
   const item={action:'replace',path:'Lesson.md',batch:false,uncertain:false};
@@ -19,4 +19,27 @@ test('rebases only an exact unique passage and locates changed sections without 
   expect(reviewPassage(text+'\n## Cells\nblue',before).kind).toBe('unlocated');
   expect(reviewPassage('## Other\nblue',before).kind).toBe('unlocated');
   expect(reviewPassage('blueberry','blue').kind).toBe('unlocated');
+});
+
+test('sent feedback hides the active draft without resurfacing an older version',()=>{
+  const base={action:'replace',path:'A.md',batch:false,uncertain:false,revisionGroup:'a'};
+  const first={...base,id:'one',created:1};
+  const second={...base,id:'two',created:2};
+  const other={...base,id:'other',created:3,revisionGroup:'b'};
+  const waiting=new Set(['two']);
+  const items=[first,second,other];
+  expect(splitReviews(items,new Set(),waiting)).toMatchObject({
+    current:[other],earlier:[first],awaiting:[second],
+  });
+  expect(splitReviews(items).current).toEqual([second,other]);
+  expect(splitReviews([other],new Set(),waiting).awaiting).toEqual([]);
+});
+
+test('one review pass wraps from the chosen row and skips removed items and new arrivals',()=>{
+  const ids=['first','second','third','fourth'];
+  const pass=reviewPass(ids,'second');
+  expect(pass).toEqual(['second','third','fourth','first']);
+  const remaining=['first','fourth','replacement'];
+  expect(pass.slice(1).filter(id=>remaining.includes(id))).toEqual(['fourth','first']);
+  expect(reviewPass(ids,'history')).toEqual(['history']);
 });

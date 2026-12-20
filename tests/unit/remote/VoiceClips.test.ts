@@ -26,3 +26,12 @@ test('retry resumes at the failed part, keeps successful words and rejects loops
   expect(await recognizeParts(parts,saved,send,save)).toBe('first last');
   expect(send).toHaveBeenCalledTimes(4);
 });
+
+test('dictation runs past the old timer and decodes the entire recording in short requests',async()=>{
+  const {decodeRecording,recordingLabel}=await import('@/remote/voiceParts');
+  expect(recordingLabel(125)).toBe('Stop 2:05');
+  const samples=new Float32Array(125*16000);
+  const parts=await decodeRecording(new Blob(['mic']),async()=>samples);
+  expect(parts.reduce((n,p)=>n+p.length,0)).toBe(samples.length);
+  expect(parts.every(p=>p.length<=18*16000)).toBe(true);
+});

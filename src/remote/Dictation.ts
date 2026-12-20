@@ -3,15 +3,7 @@ import { type App, Notice, setIcon } from 'obsidian';
 import { getRemoteClient } from './registration';
 import { insertTranscript, transcriptPosition } from './transcript';
 import { type Clip, clipStore, showClips } from './VoiceClips';
-import { audioParts, recognizeParts } from './voiceParts';
-
-async function decode(clip: Blob) {
-  if (!clip.size || clip.size > 16 * 1024 * 1024) throw new Error('Choose a short recording under 16 MB.');
-  const decoder = new OfflineAudioContext(1, 1, 16000);
-  const audio = await decoder.decodeAudioData(await clip.arrayBuffer());
-  if (audio.duration > 120) throw new Error('Choose up to two minutes of speech.');
-  return audioParts(audio.getChannelData(0));
-}
+import { decodeRecording, recognizeParts, recordingLabel } from './voiceParts';
 
 function pcm(samples:Float32Array) {
   const bytes = new Uint8Array(samples.length * 2);
@@ -74,7 +66,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       if (id !== generation || !input.isConnected) throw new Error('Draft changed.');
     };
     try {
-      const parts = await decode(new Blob([clip.bytes],{type:clip.type}));
+      const parts = await decodeRecording(new Blob([clip.bytes],{type:clip.type}));
       check();
       const text = await recognizeParts(parts,clip.parts,async (part,index)=>{
         check();
@@ -157,14 +149,17 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       const created = Date.now();
       const key = crypto.randomUUID();
       let writes = Promise.resolve();
+      let failed = false;
       recording.ondataavailable = event => {
         if (!event.data.size) return;
         chunks.push(event.data);
-        if (recording.state === 'inactive') return;
-        const snapshot = new Blob(chunks,{type:recording.mimeType});
+        const index=chunks.length-1;
         writes = writes.then(async()=>{
-          await store.put({id:key,created,bytes:await snapshot.arrayBuffer(),type:snapshot.type,parts:[]});
-        }).catch(()=>{ new Notice('Recording checkpoint failed. Keep this chat open.'); });
+          if (!failed) await store.append({id:key,created,type:recording.mimeType},index,await event.data.arrayBuffer());
+        }).catch(()=>{
+          failed=true;
+          new Notice('Recording checkpoint failed. Keep this chat open.');
+        });
       };
       recording.onerror = () => { if (id === generation) { idle(); new Notice('Recording interrupted.'); } };
       recording.onstop = () => {
@@ -172,7 +167,16 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
           window.clearInterval(interval);
           media.getTracks().forEach(track => track.stop());
         }
-        void writes.then(()=>save(new Blob(chunks,{type:recording.mimeType}),id,created,key));
+        void writes.then(async()=>{
+          const blob=new Blob(chunks,{type:recording.mimeType});
+          if (failed || !blob.size) return save(blob,id,created,key);
+          if (id===generation) await run({id:key,created,bytes:await blob.arrayBuffer(),
+            type:blob.type,parts:[],chunkCount:chunks.length},id);
+        }).catch(()=>{
+          if (id!==generation) return;
+          idle();
+          new Notice('Unable to prepare the recording. Check More → Latest recording for saved audio.',10000);
+        });
       };
       recording.start(4000);
       button.disabled = false;
@@ -182,8 +186,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       const tick = () => {
         if (input.ownerDocument.hidden || !button.offsetWidth) { stop(); return; }
         const seconds = Math.floor((Date.now() - started) / 1000);
-        if (seconds >= 115) { stop(); return; }
-        button.setText('Stop ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0'));
+        button.setText(recordingLabel(seconds));
       };
       interval = window.setInterval(tick, 400);
       tick();

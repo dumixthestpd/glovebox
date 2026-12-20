@@ -32,3 +32,21 @@ test('opening an old clip database prunes older completed and unfinished recordi
   await store.remove('latest');
   expect(await store.list()).toEqual([]);
 });
+
+test('recovers long dictation in order and resumes without duplicating the audio',async()=>{
+  const ns=crypto.randomUUID();
+  const app={loadLocalStorage:()=>ns} as unknown as App;
+  const store=clipStore(app);
+  const meta={id:'mic',created:2,type:'audio/webm'};
+  for(let i=0;i<35;i++) await store.append(meta,i,Uint8Array.of(i).buffer);
+  const recovered=await clipStore(app).get('mic');
+  expect(Array.from(new Uint8Array(recovered.bytes))).toEqual(Array.from({length:35},(_,i)=>i));
+  recovered.parts.push('some words');
+  await store.put(recovered);
+  expect((await store.get('mic')).bytes.byteLength).toBe(35);
+  expect((await store.list())[0].parts).toEqual(['some words']);
+  await store.put(clip('newer',3));
+  await expect(store.get('mic')).rejects.toThrow();
+  await store.remove('newer');
+  expect(await store.list()).toEqual([]);
+});

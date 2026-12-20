@@ -1,6 +1,6 @@
 import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view';
-import { type App, MarkdownView, Notice, Platform } from 'obsidian';
+import { type App, MarkdownView, Notice, Platform, type WorkspaceLeaf } from 'obsidian';
 
 import { getEditorView } from '../../utils/editor';
 import { registerReview, reviewBounds } from './LiveReviews';
@@ -30,6 +30,92 @@ export function shouldDockReview(line: string, savedId?: string): boolean {
   return !!savedId || /^\s*(?:>|!\[\[)/.test(line);
 }
 
+// A visible split takes precedence over an editor in a background tab.
+export function reviewLeaf(leaves: WorkspaceLeaf[], path: string, origin?: WorkspaceLeaf) {
+  const matching = leaves.filter(leaf => leaf.getViewState().state?.file === path);
+  const visible = matching.filter(leaf => leaf.view.containerEl.getClientRects().length);
+  const candidates = visible.length ? visible : matching;
+  return (origin && candidates.includes(origin) ? origin : undefined)
+    ?? candidates.find(leaf => leaf.getViewState().state?.mode === 'source')
+    ?? candidates[0];
+}
+
+export function reviewHeight(available:number, content:number, minimum:number, manual?:number) {
+  const automatic = Math.min(content, Math.round(available * 0.8));
+  return Math.min(available, Math.max(minimum, manual ?? automatic));
+}
+
+function reviewSizer(root:HTMLElement, available:()=>number) {
+  const body=root.querySelector<HTMLElement>('.pocket-codex-review-body');
+  const heading=root.querySelector<HTMLElement>('.pocket-codex-review-heading');
+  const actions=root.querySelector<HTMLElement>('.modal-button-container');
+  if (!body || !heading || !actions) return () => {};
+  const grip=root.createDiv({cls:'pocket-codex-review-grip',attr:{
+    role:'slider',tabindex:'0','aria-label':'Comparison height','aria-orientation':'vertical',
+    title:'Drag to resize. Double-click to fit.',
+  }});
+  let manual:number|undefined;
+  let drag:{y:number;height:number;direction:number}|undefined;
+  let lastField:HTMLTextAreaElement|null=null;
+  let lastWidth=0;
+  let fieldHeight=0;
+  let lastActive:HTMLTextAreaElement|null=null;
+  let lastPanelWidth=0;
+  const fit=(limit=available(),measure=false)=>{
+    if (!root.isConnected || !root.clientWidth) return;
+    const field=root.querySelector<HTMLTextAreaElement>('textarea:not([hidden])');
+    if (field && (measure || field!==lastField || lastWidth!==field.clientWidth)) {
+      const scroll=field.scrollTop;
+      field.style.height='0px';
+      fieldHeight=Math.max(68,field.scrollHeight+2);
+      field.style.height=fieldHeight+'px';
+      field.scrollTop=scroll;
+      lastWidth=field.clientWidth;
+    }
+    lastField=field;
+    const chrome=heading.offsetHeight+actions.offsetHeight+grip.offsetHeight+2;
+    if (manual===undefined && (measure || field!==lastActive || lastPanelWidth!==root.clientWidth)) {
+      root.style.height='auto';
+      lastPanelWidth=root.clientWidth;
+      lastActive=field;
+    }
+    const min=Math.min(limit,chrome+48+(field?60:0));
+    const editor=field?Math.min(fieldHeight,Math.max(60,Math.floor(limit*0.38))):0;
+    const height=reviewHeight(limit,chrome+body.scrollHeight+editor,min,manual);
+    if (field) field.style.height=Math.max(0,Math.min(editor,height-chrome-40))+'px';
+    root.style.height=height+'px';
+    grip.setAttribute('aria-valuemin',String(min));
+    grip.setAttribute('aria-valuemax',String(limit));
+    grip.setAttribute('aria-valuenow',String(height));
+  };
+  grip.onpointerdown=e=>{
+    if (!e.isPrimary || e.button!==0) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    drag={y:e.clientY,height:root.offsetHeight,direction:root.hasClass('pocket-codex-docked-review')?-1:1};
+  };
+  grip.onpointermove=e=>{
+    if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
+    manual=drag.height+(e.clientY-drag.y)*drag.direction;
+    fit();
+  };
+  grip.onlostpointercapture=()=>{drag=undefined;};
+  grip.ondblclick=()=>{manual=undefined;fit(available(),true);};
+  grip.onkeydown=e=>{
+    if (e.key==='ArrowUp' || e.key==='ArrowDown') manual=root.offsetHeight+(e.key==='ArrowUp'?32:-32);
+    else if (e.key==='Home') manual=0;
+    else if (e.key==='End') manual=available();
+    else if (e.key==='Enter') { manual=undefined;lastPanelWidth=0; }
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    fit();
+  };
+  root.addEventListener('input',()=>fit(available(),true));
+  root.addEventListener('click',()=>fit());
+  return fit;
+}
+
 const owners = new WeakMap<EditorView, InlineReview>();
 
 export class InlineReview {
@@ -37,6 +123,7 @@ export class InlineReview {
   private cm?: EditorView;
   private closed = false;
   private restore = false;
+  private restoreReading?: () => void;
   private watch?: number;
   private unregister?: () => void;
 
@@ -59,10 +146,25 @@ export class InlineReview {
     const { workspace, vault } = this.app;
     const file = vault.getFileByPath(this.path);
     if (!file) throw new Error('Missing note');
-    const existing = this.origin?.leaf ?? workspace.getLeavesOfType('markdown')
-      .find(l => l.view instanceof MarkdownView && l.view.file === file && l.view.getMode() === 'source');
+    const existing = reviewLeaf(workspace.getLeavesOfType('markdown'), this.path, this.origin?.leaf);
     const leaf = existing ?? workspace.getLeaf('tab');
-    if (!existing) await leaf.openFile(file, { active: true, state: { mode: 'source' } });
+    if (!existing) {
+      await leaf.openFile(file, { active: true, state: { mode: 'source' } });
+    } else {
+      const prior = leaf.getViewState();
+      if (prior.state?.mode === 'preview') {
+        await leaf.setViewState({ ...prior, state: { ...prior.state, mode: 'source' } });
+        const editor = leaf.view;
+        const restore = () => {
+          const now = leaf.getViewState();
+          if (leaf.view !== editor || now.state?.file !== this.path || now.state.mode !== 'source') return;
+          void leaf.setViewState({ ...now, state: { ...now.state, mode: 'preview' } })
+            .catch(() => new Notice('Could not return to reading view.'));
+        };
+        if (this.closed) { restore(); return; }
+        this.restoreReading = restore;
+      }
+    }
     if (this.closed) return;
     await workspace.revealLeaf(leaf);
     if (this.closed) return;
@@ -117,6 +219,7 @@ export class InlineReview {
       return reviewBounds(box.top,box.bottom,viewport?.offsetTop ?? 0,viewport?.height ?? win.innerHeight,
         win.innerHeight - inset);
     };
+    const fit = reviewSizer(this.contentEl, () => bounds().height);
     let lastHeight = 0;
     let lastFocus: Element | null = null;
     let alignUntil = 0;
@@ -127,6 +230,7 @@ export class InlineReview {
       const editing = focus?.tagName === 'TEXTAREA' && this.contentEl.contains(focus);
       const resized = height !== lastHeight;
       if (resized) this.contentEl.style.setProperty('--review-available',height + 'px');
+      fit(height);
       if (docked) {
         const inset = Math.max(0, cm.dom.getBoundingClientRect().bottom - top - height);
         this.contentEl.style.bottom = inset + 'px';
@@ -184,6 +288,7 @@ export class InlineReview {
     } finally {
       this.contentEl?.remove();
       this.onClose();
+      this.restoreReading?.();
       if (this.restore) this.app.workspace.rightSplit.expand();
     }
   }
