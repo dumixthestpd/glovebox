@@ -85,6 +85,7 @@ test('inline navigation follows separate changed passages and updates after reve
   expect(label.textContent).toBe('L70 · 1 / 2');
   content.querySelectorAll<HTMLButtonElement>('header button')[1].dispatchEvent(new MouseEvent('click'));
   expect(label.textContent).toBe('L72 · 2 / 2');
+  expect(content.dataset).toMatchObject({reviewLine:'72',reviewQuote:'Z'});
   expect(preview.querySelector('[aria-current]')?.textContent).toBe('C');
   preview.querySelector('button')!.click();
   expect(label.textContent).toBe('Line 72');

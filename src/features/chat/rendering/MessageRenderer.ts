@@ -25,6 +25,7 @@ import {
   escapeMathDelimitersForStreaming,
   normalizeLatexMathDelimiters,
 } from '../../../utils/markdownMath';
+import { reviewQuote } from '../../../utils/reviewQuote';
 import type { FeatureHost } from '../../FeatureHost';
 import { findRewindContext } from '../rewind';
 import { formatConversationDirectoryTitle } from '../utils/conversationDirectoryTitle';
@@ -111,7 +112,7 @@ export class MessageRenderer {
   }
 
   private getUserMessageTextToShow(msg: ChatMessage): string {
-    return msg.displayContent ?? extractUserDisplayContent(msg.content) ?? msg.content;
+    return reviewQuote(msg.displayContent ?? '') ?? msg.displayContent ?? extractUserDisplayContent(msg.content) ?? msg.content;
   }
 
   private applyTocTitle(msgEl: HTMLElement, text: string): void {

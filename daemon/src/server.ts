@@ -81,6 +81,7 @@ interface RuntimeHost {
   replayOnly?: boolean;
   reviews?: PendingReviews;
   deferReviews?: boolean;
+  publishThread?: boolean;
   vaultReadOnly?: boolean;
   reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
@@ -261,6 +262,7 @@ export class PocketCodexServer {
           host.proof = undefined;
           if (!((host.queryRunning || host.replayOnly) && host.grant?.background) &&
               (host.grant || host.elevated || host.unlocking)) this.stopFullAccess(host);
+          host.reviews?.detached();
           host.ownerSocket = null;
           host.lastSeen = Date.now();
         }
@@ -550,7 +552,7 @@ export class PocketCodexServer {
             this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Pending device review · ' + result.id.slice(0,8) + '_\n\n'}});
             return result;
           };
-          if (canQueue && (host.deferReviews || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
+          if (canQueue && (host.deferReviews || host.reviews?.shouldQueueSource(args) || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
           const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);
           if (review || args.action === 'read') {
@@ -584,10 +586,10 @@ export class PocketCodexServer {
             host.reviews?.remember(result);
             return await stageDeviceFile(workspace, result, host.stagedFiles);
           }
-          if (args.action !== 'deliver' && args.action !== 'edit_file') return deviceCall(request);
+          if (args.action !== 'deliver' && args.action !== 'edit_file') return await deviceCall(request);
           const payload = await prepareDelivery(workspace, args.filename);
           if ((!canQueue && host.ownerSocket !== owner) || !host.queryRunning) return null;
-          return deviceCall({
+          return await deviceCall({
             ...payload, action: args.action, path: args.path, revision: args.revision, folder: args.folder,
           });
         } catch (error) {
@@ -637,6 +639,7 @@ export class PocketCodexServer {
 
     host.proof?.close();
     host.proof = undefined;
+    if (host.ownerSocket !== socket) host.reviews?.detached();
     host.ownerSocket = socket;
     host.reconnectWaiters?.forEach(wake => wake());
     host.lastSeen = Date.now();
@@ -742,7 +745,8 @@ export class PocketCodexServer {
       host.runtime.syncConversationState(params.conversation ?? null, params.externalContextPaths);
     }
 
-    host.reviews?.remember(null);
+    host.reviews?.reset();
+    host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
     host.deferReviews = params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
     host.queryRunning = true;
@@ -884,6 +888,11 @@ export class PocketCodexServer {
   }
 
   private emit(host: RuntimeHost, ev: QueryEvent): void {
+    // Persist the new thread on the device before an offline review can outlive the app.
+    if (host.publishThread && ev.k === 'chunk' && host.runtime.getSessionId()) {
+      host.publishThread = false;
+      this.emit(host, {k:'state',state:this.snapshot(host,{consume:false})});
+    }
     host.seq++;
     host.buffer.push({ seq: host.seq, ev });
     if (host.buffer.length > EVENT_BUFFER_CAP) {

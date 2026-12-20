@@ -4,6 +4,7 @@ import { InlineReview } from '../features/chat/InlineReview';
 import { showFeedback } from '../features/chat/ReviewControls';
 import { renderReviewActions, renderReviewFields } from '../features/chat/SelectionReview';
 import { ConfirmModal } from '../shared/modals/ConfirmModal';
+import { excerpt, type ReviewFocus } from '../utils/reviewQuote';
 import { checkDelivery, extension, maxDelivery, sameBytes, visible, writeAttachment } from './attachment';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
@@ -57,10 +58,10 @@ export class MobileVault {
 
   private pendingId?: string;
 
-  private revise?: (feedback:string, draft?:string)=>boolean;
+  private revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean;
 
   async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write',
-    revise?: (feedback:string, draft?:string)=>boolean) {
+    revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean) {
     this.pendingId = id;
     const {payload, digest, uncertain} = item;
     const action = String(payload.action);
@@ -187,7 +188,12 @@ export class MobileVault {
             return;
           }
           if (!comment.value.trim()) { comment.focus(); return; }
-          if (this.revise && !this.revise(comment.value.trim(), input?.value)) return;
+          if (this.revise) {
+            const data = inline?.contentEl.dataset;
+            const line = Number(data?.reviewLine);
+            const focus = line > 0 ? {line,quote:excerpt(data?.reviewQuote ?? '')} : undefined;
+            if (!this.revise(comment.value.trim(), input?.value, focus)) return;
+          }
           feedback = comment.value.trim();
           modal.close();
         };

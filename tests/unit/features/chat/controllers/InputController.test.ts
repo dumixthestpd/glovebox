@@ -1174,6 +1174,28 @@ describe('InputController - Message Queue', () => {
       expect(prompts[1]).not.toContain('<linked_note>');
     });
 
+    it('persists the first mobile thread before waiting for a later review', async () => {
+      deps = createSendableDeps();
+      const agent = (deps as any).mockAgentService;
+      agent.providerId = 'codex';
+      agent.getSessionId = jest.fn(()=>null);
+      let checkpointed = false;
+      agent.query = async function* () {
+        agent.getSessionId.mockReturnValue('thread-22');
+        yield {type:'text',content:'Reading'};
+        checkpointed = (deps.plugin.updateConversation as jest.Mock).mock.calls.some(
+          ([id,updates])=>id === deps.state.currentConversationId && updates.sessionId === 'thread-22');
+        yield {type:'done'};
+      };
+      controller = new InputController(deps);
+      Platform.isMobileApp = true;
+      try {
+        deps.getInputEl().value = 'Start';
+        await controller.sendMessage();
+        expect(checkpointed).toBe(true);
+      } finally { Platform.isMobileApp = false; }
+    });
+
     it('keeps an attached mobile note on follow-ups and respects detachment', async () => {
       const manager = { startSession: jest.fn(), getCurrentNotePath: jest.fn().mockReturnValue('Research/README.md'),
         shouldSendCurrentNote: () => false, markCurrentNoteSent: jest.fn(), transformContextMentions: (s: string) => s };

@@ -13,18 +13,32 @@ const maxItem = 12 * 1024 * 1024;
 
 export class PendingReviews {
   private readonly folder: string;
-  private source?: { path:string; revision:string; digest:string };
+  private readonly sources = new Map<string,{path:string; digest:string}>();
+  private liveRevision?:string;
+
+  reset() {
+    this.sources.clear();
+    this.detached();
+  }
+
+  detached() { this.liveRevision = undefined; }
+
+  shouldQueueSource(request:{path?:unknown; revision?:unknown}) {
+    return typeof request.revision === 'string' && request.revision !== this.liveRevision &&
+      this.sources.get(request.revision)?.path === request.path && typeof request.path === 'string';
+  }
 
   constructor(project: string, client: string, vault: string) {
     this.folder = privateDir(privateDir(project, 'reviews'), hash(JSON.stringify([client,vault])));
   }
 
   remember(raw: unknown) {
-    this.source = undefined;
     const read = raw as {ok?:boolean; path:string; revision:string; text?:string; base64?:string} | null;
     if (!read?.ok || !read.path || !read.revision) return;
     const data = read.text ?? (read.base64 !== undefined ? Buffer.from(read.base64,'base64') : undefined);
-    if (data !== undefined) this.source = { path:read.path, revision:read.revision, digest:hash(data) };
+    if (data === undefined) return;
+    this.liveRevision = read.revision;
+    this.sources.set(read.revision,{path:read.path,digest:hash(data)});
   }
 
   private file(id: string) {
@@ -65,10 +79,11 @@ export class PendingReviews {
     if (typeof path !== 'string' || !path) throw new Error('Specify the Vault path.');
     let digest: string | undefined;
     if (action !== 'mkdir' && action !== 'deliver') {
-      if (!this.source || this.source.path !== path || this.source.revision !== payload.revision) {
+      const source = typeof payload.revision === 'string' && this.sources.get(payload.revision);
+      if (!source || source.path !== path) {
         throw new Error('Read the exact source on this device before queuing a change.');
       }
-      digest = this.source.digest;
+      digest = source.digest;
     }
     const id = randomUUID();
     const header = JSON.stringify({ id, action, path, uncertain, created:Date.now(),
@@ -86,6 +101,6 @@ export class PendingReviews {
     writeFileSync(temp,data,{flag:'wx',mode:0o600});
     renameSync(temp,this.file(id));
     return { ok:true, status:'queued', saved:false, id, path,
-      message:'Pending device review. Nothing confirmed saved. Continue independent work. Do not submit this item again.' };
+      message:'Submission succeeded. The proposal is stored on the Mac until device review. It has not been applied. Continue independent work. Do not resubmit.' };
   }
 }

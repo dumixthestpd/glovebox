@@ -1,3 +1,5 @@
+import { reviewQuote } from './reviewQuote';
+
 /**
  * Pocket Codex - Context Utilities
  *
@@ -69,6 +71,8 @@ export function extractContentBeforeXmlContext(text: string): string | undefined
 export function extractUserDisplayContent(text: string): string | undefined {
   if (!text) return undefined;
 
+  const quote = reviewQuote(text);
+  if (quote) return quote;
   const xmlDisplayContent = extractContentBeforeXmlContext(text);
   if (xmlDisplayContent !== undefined) {
     return xmlDisplayContent;

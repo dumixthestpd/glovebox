@@ -1,3 +1,5 @@
+import type { ReviewFocus } from '../utils/reviewQuote';
+
 export type PendingSummary = {
   id: string;
   action: string;
@@ -10,7 +12,7 @@ export type PendingSummary = {
 export type PendingItem = { payload: Record<string, unknown>; digest?: string; uncertain: boolean };
 export const deferReviewKey = 'glovebox.defer-reviews';
 
-export function revisionContext(path:string, item:PendingItem, draft?:string) {
+export function revisionContext(path:string, item:PendingItem, draft?:string, focus?:ReviewFocus) {
   const {action,before,destination,keep,filename,folder,base64} = item.payload;
   let attachment: string | undefined;
   if (typeof base64 === 'string') {
@@ -21,5 +23,5 @@ export function revisionContext(path:string, item:PendingItem, draft?:string) {
       attachment = undefined;
     }
   }
-  return JSON.stringify({path,action,before,draft,destination,keep,filename,folder,attachment});
+  return JSON.stringify({path,action,before,draft,destination,keep,filename,folder,attachment,focus});
 }

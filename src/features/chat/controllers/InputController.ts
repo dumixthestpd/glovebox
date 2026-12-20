@@ -35,6 +35,7 @@ import { extractUserDisplayContent } from '../../../utils/context';
 import { formatDurationMmSs } from '../../../utils/date';
 import type { EditorSelectionContext } from '../../../utils/editor';
 import { appendMarkdownSnippet } from '../../../utils/markdown';
+import { reviewQuote } from '../../../utils/reviewQuote';
 import type { FeatureHost } from '../../FeatureHost';
 import { COMPLETION_FLAVOR_WORDS } from '../constants';
 import { type InlineAskQuestionConfig, InlineAskUserQuestion } from '../rendering/InlineAskUserQuestion';
@@ -437,6 +438,8 @@ export class InputController {
         ...(selectedModel ? { model: selectedModel } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
       };
+      let checkpoint = Platform.isMobileApp && agentService.providerId === 'codex' &&
+        !previousMessages.length && !!conversationIdForSend;
       for await (const chunk of agentService.query(preparedTurn, previousMessages, queryOptions)) {
         if (state.streamGeneration !== streamGeneration) {
           wasInvalidated = true;
@@ -485,6 +488,17 @@ export class InputController {
           break;
         }
 
+        if (checkpoint && conversationIdForSend && state.currentConversationId === conversationIdForSend) {
+          const sessionId = agentService.getSessionId();
+          if (sessionId) {
+            checkpoint = false;
+            if (!plugin.getConversationSync(conversationIdForSend)?.sessionId) {
+              try { await plugin.updateConversation(conversationIdForSend, {sessionId}); }
+              catch { /* The normal end-of-turn save retries persistence. */ }
+              if (state.streamGeneration !== streamGeneration) { wasInvalidated = true; break; }
+            }
+          }
+        }
         if (await this.handleProviderMessageBoundaryChunk(chunk)) {
           continue;
         }
@@ -827,17 +841,18 @@ export class InputController {
 
     const externalContextPaths = externalContextSelector?.getExternalContexts();
     const isCompact = /^\/compact(\s|$)/i.test(options.content);
-    const transformedText = !isCompact && fileContextManager
+    const quote = reviewQuote(options.content);
+    const transformedText = !quote && !isCompact && fileContextManager
       ? fileContextManager.transformContextMentions(options.content)
       : options.content;
     const enabledMcpServers = mcpServerSelector?.getEnabledServers();
 
     return {
-      displayContent: options.content,
+      displayContent: quote ?? options.content,
       turnRequest: {
         text: transformedText,
         images: options.images,
-        currentNotePath: shouldSendCurrentNote && currentNotePath ? currentNotePath : undefined,
+        currentNotePath: !quote && shouldSendCurrentNote && currentNotePath ? currentNotePath : undefined,
         editorSelection: editorContext,
         browserSelection: browserContext,
         canvasSelection: canvasContext,

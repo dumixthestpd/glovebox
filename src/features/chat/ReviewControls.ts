@@ -29,6 +29,8 @@ export function inlineControls(root: HTMLElement, path: string, preview: HTMLEle
     groups[current]?.removeAttribute('aria-current');
     current = index;
     const line = groups[index]?.dataset.line ?? root.dataset.line;
+    root.dataset.reviewLine = line ?? '';
+    root.dataset.reviewQuote = groups[index]?.dataset.quote ?? '';
     if (groups.length > 1) groups[index].setAttribute('aria-current', 'true');
     position.textContent = groups.length > 1 ? 'L' + line + ' · ' + (index + 1) + ' / ' + groups.length
       : groups.length ? 'Line ' + line : 'No changes';

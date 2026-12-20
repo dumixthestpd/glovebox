@@ -43,3 +43,27 @@ test('batch preview only offers small UTF-8 deliveries with a confirmed handoff'
   queue.add({...file,base64:'YQAA'.repeat(87501)});
   expect(queue.list().filter(item => item.batch)).toHaveLength(1);
 });
+
+test('a failed PDF read and a later read cannot erase a prepared offline change',()=>{
+  const q = new PendingReviews(dir,'offline','vault');
+  const edit = {action:'replace',path:'A.md',revision:'one',before:'abc',after:'new'};
+  q.remember({ok:true,path:'A.md',revision:'one',text:'abc'});
+  q.remember({ok:false,error:'Missing PDF'});
+  const first = q.add(edit);
+  q.remember({ok:true,path:'B.md',revision:'two',text:'other'});
+  expect(q.shouldQueueSource(edit)).toBe(true);
+  expect(q.get(q.add(edit).id).digest).toBe(q.get(first.id).digest);
+  expect(()=>q.add({...edit,path:'B.md'})).toThrow();
+  q.reset();
+  expect(()=>q.add(edit)).toThrow();
+});
+
+test('reconnection drops only the live snapshot and preserves verified queue records',()=>{
+  const q=new PendingReviews(dir,'reconnect','vault');
+  const edit={action:'replace',path:'A.md',revision:'r'};
+  q.remember({...edit,ok:true,text:'abc'});
+  expect(q.shouldQueueSource(edit)).toBe(false);
+  q.detached();
+  expect(q.shouldQueueSource(edit)).toBe(true);
+  expect(q.add(edit)).toMatchObject({ok:true,saved:false,status:'queued'});
+});

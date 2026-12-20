@@ -497,7 +497,7 @@ it('asks for revisions of saved drafts with the current edit and never writes th
     const result=await device.reviewPending({payload:{action:'replace',path:file.path,before:'abc',after:'green'},
       digest:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',uncertain:false},'draft',()=>'write',revise);
     expect(result.status).toBe('revise');
-    expect(revise).toHaveBeenCalledWith('Use amber','edited');
+    expect(revise).toHaveBeenCalledWith('Use amber','edited',undefined);
     expect(process).not.toHaveBeenCalled();
   } finally {open.mockRestore();}
 });

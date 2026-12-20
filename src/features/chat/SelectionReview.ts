@@ -193,6 +193,7 @@ export function renderReviewFields(
       const anchor = removed ?? added;
       if (anchor && inline) {
         anchor.dataset.line = String(originalLine);
+        anchor.dataset.quote = (draft.slice(start, cursor) || restore).slice(0,512);
         anchors.push(anchor);
       }
       originalLine += restore.split('\n').length - 1;
