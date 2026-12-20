@@ -201,6 +201,7 @@ export interface RuntimeQueryParams {
   revisesReviewId?:string;
   deferReviews?: boolean;
   vaultReadOnly?: boolean;
+  vaultGrant?: string;
   sessionGrant?: string;
   access?: { finishLoginRequest: string; mac: string };
   runtimeId: string;

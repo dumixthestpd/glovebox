@@ -57,7 +57,7 @@ import {
   turnRequestToWire,
 } from './protocol';
 import type { RemoteClient } from './RemoteClient';
-import { vaultMode, type VaultPermission } from './VaultAccess';
+import { vaultGrant, vaultMode, type VaultPermission } from './VaultAccess';
 
 interface QueryQueueItem {
   ev: QueryEvent;
@@ -329,6 +329,7 @@ export class RemoteChatRuntime implements ChatRuntime {
 
     const params: RuntimeQueryParams = {
       ...(turn.request.revisesReviewId ? {revisesReviewId:turn.request.revisesReviewId} : {}),
+      ...(vaultGrant(this) ? {vaultGrant:vaultGrant(this)} : {}),
       ...(vaultMode(this) === 'read' ? {vaultReadOnly:true} : {}),
       ...(vaultMode(this) === 'write' && this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
       runtimeId,
@@ -710,9 +711,11 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   private async handleCallback(kind: CallbackKind, payload: unknown): Promise<unknown> {
     switch (kind) {
-      case 'mobileVault':
+      case 'mobileVault': {
         if (!this.queryActive || this.disposed) return null;
-        return this.mobileVault?.call(payload,()=>vaultMode(this)) ?? null;
+        const expected=(payload as {vaultGrant?:string} | null)?.vaultGrant;
+        return this.mobileVault?.call(payload,()=>expected && expected!==vaultGrant(this) ? 'read' : vaultMode(this)) ?? null;
+      }
       case 'approval': {
         const p = payload as ApprovalCallbackPayload;
         if (!this.approvalCallback) return 'deny';

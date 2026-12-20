@@ -1,4 +1,4 @@
-import { ReviewGate, reviewPass, reviewPassage, splitReviews } from '@/remote/ReviewQueue';
+import { deferredAction, ReviewGate, reviewPass, reviewPassage, splitReviews } from '@/remote/ReviewQueue';
 
 test('preserves dependent files and uncertain edits while collapsing prior versions',()=>{
   const item={action:'replace',path:'Lesson.md',batch:false,uncertain:false};
@@ -59,4 +59,15 @@ test('opening the list interrupts a slow handoff without unlocking a later save'
   expect(gate.pause()).toBe(false);
   gate.end(second);
   expect(gate.begin()).toBeDefined();
+});
+
+test('only retries acknowledgement after a confirmed Full save, never the mutation',()=>{
+  const draft={id:'x',path:'a',uncertain:false,action:'deliver',batch:false,created:1,vaultGrant:'a'};
+  expect(deferredAction(draft,'a',false,false)).toBe('apply');
+  expect(deferredAction(draft,'a',true,false)).toBe('ack');
+  expect(deferredAction(draft,'b',false,false)).toBe('manual');
+  expect(deferredAction(draft,undefined,false,false)).toBe('manual');
+  expect(deferredAction(draft,'a',false,true)).toBe('manual');
+  expect(deferredAction({...draft,uncertain:true},'a',false,false)).toBe('manual');
+  expect(deferredAction({...draft,vaultGrant:undefined},'a',false,false)).toBe('manual');
 });

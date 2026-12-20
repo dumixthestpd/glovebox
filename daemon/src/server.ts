@@ -84,6 +84,7 @@ interface RuntimeHost {
   deferReviews?: boolean;
   publishThread?: boolean;
   vaultReadOnly?: boolean;
+  vaultGrant?: string;
   reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
   lastConversation: WireConversationState | null;
@@ -568,9 +569,11 @@ export class PocketCodexServer {
           };
           const queue = (uncertain = false) => {
             if (!canQueue || !host.queryRunning || this.hosts.get(host.runtimeId) !== host) return null;
-            const result = host.reviews!.add(payload as Record<string,unknown>,uncertain);
+            const result = host.reviews!.add(payload as Record<string,unknown>,uncertain,host.vaultGrant);
             if (!uncertain) retire(result.id);
-            this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_Pending device review · ' + result.id.slice(0,8) + '_\n\n'}});
+            const label=result.automatic?'Waiting for device sync':'Pending device review';
+            this.emit(host, {k:'chunk',chunk:{type:'text',content:'\n\n_'+label+' · ' + result.id.slice(0,8) + '_\n\n'}});
+            this.sendEvent(host,'reviewsChanged',null);
             return result;
           };
           if (canQueue && (host.deferReviews || host.reviews?.shouldQueueSource(args) || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
@@ -580,7 +583,7 @@ export class PocketCodexServer {
             const step = review ? 'Sending proposal to Obsidian' : 'Reading the device note';
             this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
           }
-          const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true } : payload);
+          const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true, vaultGrant:host.vaultGrant } : payload);
           if (canQueue && (!result || (result as {status?:string}).status === 'defer')) return queue(!result);
           if (canQueue && (result as {status?:string})?.status==='applied') retire();
           if (args.action==='replace' && (result as {status?:string})?.status==='changed') {
@@ -675,6 +678,8 @@ export class PocketCodexServer {
     host.proof = undefined;
     if (host.ownerSocket !== socket) host.reviews?.detached();
     host.ownerSocket = socket;
+    // The initial list request may have raced a final offline submission.
+    if (host.vaultGrant) this.sendEvent(host,'reviewsChanged',null);
     host.reconnectWaiters?.forEach(wake => wake());
     host.lastSeen = Date.now();
     for (const entry of host.buffer) {
@@ -785,6 +790,8 @@ export class PocketCodexServer {
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
     host.deferReviews = !!missingReview || params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
+    host.vaultGrant = !host.vaultReadOnly && !host.deferReviews && !params.revisesReviewId &&
+      typeof params.vaultGrant==='string' && /^[0-9a-f-]{36}$/.test(params.vaultGrant) ? params.vaultGrant : undefined;
     host.queryRunning = true;
     host.activeQueryGrant = params.sessionGrant;
     host.buffer = [];

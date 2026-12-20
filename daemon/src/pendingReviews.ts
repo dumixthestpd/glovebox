@@ -121,8 +121,11 @@ export class PendingReviews {
 
   manage(args:{operation?:string;id?:string;after?:string},readOnly:boolean) {
     const {operation,id,after}=args;
-    if (operation==='list') return {ok:true,items:this.list()};
-    if (operation==='archived') return {ok:true,items:this.summaries(true)};
+    if (operation==='list' || operation==='archived') {
+      const items=this.summaries(operation==='archived');
+      for (const item of items) delete item.vaultGrant;
+      return {ok:true,items};
+    }
     if (!id) throw new Error('Specify a review ID.');
     if (operation==='inspect') {
       let item:PendingItem;
@@ -213,7 +216,8 @@ export class PendingReviews {
     }
   }
 
-  add(payload: Record<string, unknown>, uncertain = false) {
+  add(payload: Record<string, unknown>, uncertain = false, grant?:string) {
+    const vaultGrant=uncertain ? undefined : grant;
     const action = String(payload.action);
     if (!['mkdir','deliver','replace','edit_file','move','trash'].includes(action)) throw new Error('Unsupported review.');
     const path = action === 'deliver' ? [payload.folder, payload.filename].filter(Boolean).join('/') : payload.path;
@@ -227,11 +231,11 @@ export class PendingReviews {
       digest = source.digest;
     }
     const id = randomUUID();
-    const header = JSON.stringify({ id, action, path, uncertain, created:Date.now(),
+    const header = JSON.stringify({ id, action, path, uncertain, vaultGrant, created:Date.now(),
       batch: !uncertain && action === 'deliver' && !!payload.folder &&
         typeof payload.base64 === 'string' && payload.base64.length <= 350000 &&
         isUtf8(Buffer.from(payload.base64,'base64')) && /\.(md|txt)$/i.test(path) });
-    const data = header + '\n' + JSON.stringify({ payload, digest, uncertain });
+    const data = header + '\n' + JSON.stringify({ payload, digest, uncertain, vaultGrant });
     const files = readdirSync(this.folder).filter(name => validId.test(name) ||
       (name.endsWith('.archived') && validId.test(name.slice(0,-9))));
     let size = files.reduce((sum,name) => sum + lstatSync(join(this.folder,name)).size,0);
@@ -254,6 +258,7 @@ export class PendingReviews {
     }
     renameSync(temp,this.file(id));
     return { ok:true, status:'queued', saved:false, id, path,
-      message:'Submission succeeded. The proposal is stored on the Mac until device review. It has not been applied. Continue independent work. Do not resubmit.' };
+      ...(vaultGrant ? {automatic:true} : {}),
+      message:vaultGrant ? 'Waiting for device sync under the current Full grant. Not saved yet. Do not resubmit.' : 'Submission succeeded. The proposal is stored on the Mac until device review. It has not been applied. Continue independent work. Do not resubmit.' };
   }
 }

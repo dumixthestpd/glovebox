@@ -134,3 +134,16 @@ test('an archived revision target gives a recoverable error without exposing the
   q.manage({operation:'restore',id},false);
   expect(()=>q.beginRevision(id)).not.toThrow();
 });
+
+test('only a trusted Full turn can label a deferred change, never an uncertain delivery',()=>{
+  const queue=new PendingReviews(dir,'tablet','grant');
+  const payload={action:'deliver',filename:'a.md',folder:'Notes',base64:'YQ==',vaultGrant:'forged'};
+  const manual=queue.add(payload);
+  const auto=queue.add(payload,false,'grant-a');
+  const uncertain=queue.add(payload,true,'grant-a');
+  expect(queue.list().filter(x=>x.vaultGrant).map(x=>x.id)).toEqual([auto.id]);
+  expect(queue.get(auto.id).vaultGrant).toBe('grant-a');
+  expect(queue.get(manual.id).vaultGrant).toBeUndefined();
+  expect(queue.get(uncertain.id).vaultGrant).toBeUndefined();
+  expect(JSON.stringify(queue.manage({operation:'list'},false))).not.toContain('grant-a');
+});

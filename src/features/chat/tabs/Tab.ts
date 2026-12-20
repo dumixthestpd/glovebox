@@ -32,7 +32,7 @@ import { compactComposer } from '../../../remote/ComposerMenu';
 import { mountDictation } from '../../../remote/Dictation';
 import { mountPendingReviews } from '../../../remote/PendingReviews';
 import { prepareForAuthorization } from '../../../remote/transcript';
-import { bindVaultAccess, mountVaultAccess, vaultMode } from '../../../remote/VaultAccess';
+import { bindVaultAccess, mountVaultAccess, vaultGrant, vaultMode } from '../../../remote/VaultAccess';
 import { WorkspaceSelection } from '../../../remote/WorkspaceSelection';
 import { mountWorkspaceButton } from '../../../remote/WorkspaceSettings';
 import { SlashCommandDropdown } from '../../../shared/components/SlashCommandDropdown';
@@ -668,6 +668,7 @@ export function createTab(options: TabCreateOptions): TabData {
     resetVault = vaultAccess.reset;
     dom.eventCleanups.push(vaultAccess.dispose);
     dom.eventCleanups.push(mountPendingReviews(plugin.app, row,()=>vaultMode(tab), {
+      grant:()=>vaultGrant(tab),
       id:()=>tab.conversationId,
       send:(content,revisesReviewId)=>{
         const input = tab.controllers.inputController;

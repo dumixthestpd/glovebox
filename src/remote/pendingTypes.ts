@@ -2,6 +2,7 @@ import type { ReviewFocus } from '../utils/reviewQuote';
 
 export type PendingSummary = {
   id: string;
+  vaultGrant?:string;
   action: string;
   path: string;
   created: number;
@@ -12,7 +13,7 @@ export type PendingSummary = {
   heading?:string;
 };
 
-export type PendingItem = { payload: Record<string, unknown>; digest?: string; uncertain: boolean };
+export type PendingItem = { vaultGrant?:string; payload: Record<string, unknown>; digest?: string; uncertain: boolean };
 export const deferReviewKey = 'glovebox.defer-reviews';
 
 export function revisionContext(path:string, item:PendingItem, draft?:string, focus?:ReviewFocus) {

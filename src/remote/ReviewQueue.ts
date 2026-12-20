@@ -89,3 +89,8 @@ export class ReviewGate {
     return true;
   }
 }
+
+export function deferredAction(item:PendingSummary, grant:string|undefined, saved:boolean, conflict:boolean) {
+  if (!grant || item.vaultGrant!==grant || item.uncertain || conflict) return 'manual';
+  return saved ? 'ack' : 'apply';
+}

@@ -65,8 +65,16 @@ export class MobileVault {
 
   private revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean;
 
+  async applyDeferred(item:PendingItem, current:()=>string|undefined) {
+    const grant=item.vaultGrant;
+    if (!grant || grant!==current() || item.uncertain) return {ok:false,status:'blocked'};
+    try {
+      return await this.reviewPending(item,undefined,()=>grant===current()?'full':'read',undefined,true);
+    } catch { return {ok:false,status:'conflict'}; }
+  }
+
   async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write',
-    revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean) {
+    revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean,automatic=false) {
     this.pendingId = id;
     const {payload, digest, uncertain} = item;
     const action = String(payload.action);
@@ -82,13 +90,14 @@ export class MobileVault {
       const data = 'bytes' in snapshot ? snapshot.bytes : new TextEncoder().encode(snapshot.text);
       const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
       if (Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest) {
-        if (!id || uncertain || action!=='replace' || !('text' in snapshot) || !/\.md$/i.test(snapshot.path) ||
+        if ((!id && !automatic) || uncertain || action!=='replace' || !('text' in snapshot) || !/\.md$/i.test(snapshot.path) ||
             typeof payload.before!=='string' || typeof payload.after!=='string') {
           throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
         }
         const {text,path,file}=snapshot;
         const passage=reviewPassage(text,payload.before);
         if (passage.kind!=='exact') {
+          if (automatic) return {ok:false,status:'conflict'};
           const located=passage.kind==='section';
           const draft=payload.after;
           const reason=located ? 'Section changed · Current section compared with draft. Request changes to merge.'
@@ -109,9 +118,9 @@ export class MobileVault {
       revision = snapshot.revision;
     }
     this.revise = revise;
-    this.reviewingPending = true;
+    this.reviewingPending = !automatic;
     try {
-      return await this.call({...payload, revision},permission) as {ok:boolean; status?:string; error?:string};
+      return await this.call({...payload, revision, canDefer:false},permission) as {ok:boolean; status?:string; error?:string};
     } finally { this.reviewReason=''; this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
   }
 

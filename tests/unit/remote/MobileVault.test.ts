@@ -529,3 +529,22 @@ it('opens an overlapping saved change for feedback only and waits for the actual
     expect(process).not.toHaveBeenCalled();
   } finally {open.mockRestore();}
 });
+
+it('replays a Full edit on an unchanged passage only, with a final revocation check',async()=>{
+  const file={path:'Note.md'};
+  let text='abc\nmore', current=true;
+  const device=new MobileVault({workspace:{getLeavesOfType:()=>[],getActiveFile:()=>file},
+    vault:{getFileByPath:()=>file,read:async()=>text,process:async(_:unknown,fn:(s:string)=>string)=>{text=fn(text);}}} as unknown as App);
+  const item={vaultGrant:'g',payload:{action:'replace',path:file.path,before:'abc',after:'xyz'},
+    digest:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',uncertain:false};
+  const run=()=>device.applyDeferred(item,()=>current?'g':undefined);
+  const inflight=run();
+  current=false;
+  expect((await inflight).ok).toBe(false);
+  expect(text).toBe('abc\nmore');
+  current=true;
+  expect((await run()).status).toBe('applied');
+  expect(text).toBe('xyz\nmore');
+  expect((await run()).ok).toBe(false);
+  expect(text).toBe('xyz\nmore');
+});
