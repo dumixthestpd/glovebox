@@ -73,6 +73,7 @@ interface RuntimeHost {
   runtimeId: string;
   providerId: ProviderId;
   runtime: ChatRuntime;
+  turnId?: string;
   seq: number;
   buffer: Array<{ seq: number; ev: QueryEvent }>;
   ownerSocket: WebSocket | null;
@@ -661,6 +662,7 @@ export class PocketCodexServer {
 
     return {
       mobileVault: true,
+      turnIds: true,
       runtimeId: host.runtimeId,
       workspacePath: workspace,
       contextPaths: selection.contextPaths,
@@ -682,9 +684,13 @@ export class PocketCodexServer {
     if (host.vaultGrant) this.sendEvent(host,'reviewsChanged',null);
     host.reconnectWaiters?.forEach(wake => wake());
     host.lastSeen = Date.now();
+    // An interrupted send can leave the previous completed turn in the replay buffer.
+    if (params.turnId && params.turnId !== host.turnId) {
+      return { found:true, turnMissing:true, queryActive:host.queryRunning };
+    }
     for (const entry of host.buffer) {
       if (entry.seq > params.fromSeq) {
-        this.send(socket, { t: 'q.ev', runtimeId: host.runtimeId, seq: entry.seq, ev: entry.ev });
+        this.send(socket, { t: 'q.ev', runtimeId: host.runtimeId, turnId: host.turnId, seq: entry.seq, ev: entry.ev });
       }
     }
     return {
@@ -794,6 +800,7 @@ export class PocketCodexServer {
       typeof params.vaultGrant==='string' && /^[0-9a-f-]{36}$/.test(params.vaultGrant) ? params.vaultGrant : undefined;
     host.queryRunning = true;
     host.activeQueryGrant = params.sessionGrant;
+    host.turnId = params.turnId;
     host.buffer = [];
     host.seq = 0;
 
@@ -949,7 +956,7 @@ export class PocketCodexServer {
     }
     const socket = host.ownerSocket;
     if (socket && socket.readyState === socket.OPEN) {
-      this.send(socket, { t: 'q.ev', runtimeId: host.runtimeId, seq: host.seq, ev });
+      this.send(socket, { t: 'q.ev', runtimeId: host.runtimeId, turnId: host.turnId, seq: host.seq, ev });
     }
   }
 

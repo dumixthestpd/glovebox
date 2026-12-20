@@ -285,3 +285,73 @@ it('resumes a Workspace turn after a lost acknowledgement without resending the 
   expect(client.rpc.mock.calls.filter(([m])=>m==='runtime.query')).toHaveLength(1);
   runtime.cleanup();
 });
+
+it('isolates replies across reconnects on one runtime and keeps normal follow-ups small',async()=>{
+  let deliver!:(seq:number,event:QueryEvent,turnId?:string)=>void;
+  const turns:Array<{turnId?:string;history?:unknown[]}>=[];
+  const client={
+    setQueryEventHandler:(_:string,fn:typeof deliver)=>{deliver=fn;},
+    setRuntimeEventHandler:jest.fn(),setCallbackHandler:jest.fn(),
+    rpc:async(method:string,p:{turnId?:string;history?:unknown[]})=>{
+      if(method==='runtime.create') return {runtimeId:'same',mobileVault:true,turnIds:true,state:{}};
+      if(method==='runtime.query'){
+        turns.push(p);
+        if(turns.length===2){
+          deliver(500,{k:'chunk',chunk:{type:'text',content:'old reply'}},turns[0].turnId);
+          deliver(501,{k:'end'},turns[0].turnId);
+        }
+        deliver(1,{k:'chunk',chunk:{type:'text',content:'answer '+turns.length}},p.turnId);
+        deliver(2,{k:'end'},p.turnId);
+      }
+      return {};
+    },
+  };
+  const runtime=new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never,
+    mobileVault:{vaultName:'Course',call:jest.fn(),cancel:jest.fn()}});
+  runtime.syncConversationState({sessionId:'current'});
+  for(const n of [1,2]){
+    const chunks=[];
+    for await(const c of runtime.query(runtime.prepareTurn({text:'follow up'}),[{content:'x'.repeat(100000)}] as never)) chunks.push(c);
+    expect(chunks).toEqual([{type:'text',content:'answer '+n}]);
+  }
+  expect(turns[0].turnId).toBeTruthy();
+  expect(turns[1].turnId).not.toBe(turns[0].turnId);
+  expect(turns[1].history).toBeUndefined();
+  runtime.cleanup();
+});
+
+it.each([true,false])('matches the outstanding turn after a lost acknowledgement (missing: %s)',async missing=>{
+  let deliver!:(seq:number,event:QueryEvent,id?:string)=>void;
+  let state='connected', expected:string|undefined;
+  const client={
+    getState:()=>state,
+    setQueryEventHandler:(_:string,fn:typeof deliver)=>{deliver=fn;},
+    setRuntimeEventHandler:jest.fn(),setCallbackHandler:jest.fn(),
+    rpc:jest.fn(async(method:string,p:{turnId?:string})=>{
+      if(method==='runtime.create') return {runtimeId:'same',turnIds:true,state:{}};
+      if(method==='runtime.query'){expected=p.turnId;state='disconnected';throw new Error('ack lost');}
+      if(method==='runtime.attach'){
+        deliver(600,{k:'end'},'different');
+        if(!missing){
+          deliver(1,{k:'chunk',chunk:{type:'text',content:'resumed'}},p.turnId);
+          deliver(2,{k:'end'},p.turnId);
+        }
+        return {found:true,turnMissing:missing,queryActive:false};
+      }
+      return {};
+    }),
+  };
+  const runtime=new RemoteChatRuntime({client:client as never,providerId:'codex',capabilities:{} as never});
+  const stream=runtime.query(runtime.prepareTurn({text:'request'}));
+  const pending=stream.next();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  state='connected';
+  await runtime.reattach();
+  expect(expected).toBeTruthy();
+  expect(client.rpc).toHaveBeenCalledWith('runtime.attach',{runtimeId:'same',turnId:expected,fromSeq:0});
+  const unmatched={type:'error',content:expect.stringContaining('could not match')};
+  expect((await pending).value).toMatchObject(missing?unmatched:{type:'text',content:'resumed'});
+  expect((await stream.next()).done).toBe(true);
+  expect(client.rpc.mock.calls.filter(([m])=>m==='runtime.query')).toHaveLength(1);
+  runtime.cleanup();
+});

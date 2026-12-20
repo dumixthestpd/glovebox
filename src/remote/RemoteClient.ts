@@ -26,7 +26,7 @@ export interface DaemonInfo {
   providers: string[];
 }
 
-type QueryEventHandler = (seq: number, ev: QueryEvent) => void;
+type QueryEventHandler = (seq: number, ev: QueryEvent, turnId?: string) => void;
 type RuntimeEventHandler = (kind: string, payload: unknown) => void;
 type CallbackHandler = (kind: CallbackKind, payload: unknown) => Promise<unknown>;
 type ConnectionListener = (state: RemoteConnectionState) => void;
@@ -345,7 +345,7 @@ export class RemoteClient {
         break;
       }
       case 'q.ev': {
-        this.queryHandlers.get(msg.runtimeId)?.(msg.seq, msg.ev);
+        this.queryHandlers.get(msg.runtimeId)?.(msg.seq, msg.ev, msg.turnId);
         break;
       }
       case 'cb': {

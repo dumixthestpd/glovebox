@@ -152,7 +152,7 @@ export type ServerMessage =
   | { t: 'hello.err'; error: string }
   | { t: 'rpc.ok'; id: number; result: unknown }
   | { t: 'rpc.err'; id: number; error: string }
-  | { t: 'q.ev'; runtimeId: string; seq: number; ev: QueryEvent }
+  | { t: 'q.ev'; runtimeId: string; turnId?: string; seq: number; ev: QueryEvent }
   | { t: 'cb'; cbId: number; runtimeId: string; kind: CallbackKind; payload: unknown }
   | { t: 'ev'; runtimeId: string; kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged'; payload: unknown };
 
@@ -171,6 +171,7 @@ export interface RuntimeCreateParams {
   providerId: string;
 }
 export interface RuntimeCreateResult {
+  turnIds?: boolean;
   workspacePath?: string;
   contextPaths?: string[];
   mobileVault?: boolean;
@@ -179,12 +180,14 @@ export interface RuntimeCreateResult {
 }
 
 export interface RuntimeAttachParams {
+  turnId?: string;
   sessionGrant?: string;
   runtimeId: string;
   /** Last query-event sequence number the client saw; server replays from seq+1. */
   fromSeq: number;
 }
 export interface RuntimeAttachResult {
+  turnMissing?: boolean;
   found: boolean;
   state?: RuntimeStateSnapshot;
   /** True if a query stream is still active (replay + live events will follow). */
@@ -198,6 +201,7 @@ export interface RuntimeCallParams {
 }
 
 export interface RuntimeQueryParams {
+  turnId?: string;
   revisesReviewId?:string;
   deferReviews?: boolean;
   vaultReadOnly?: boolean;

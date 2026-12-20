@@ -209,6 +209,8 @@ export class RemoteChatRuntime implements ChatRuntime {
   private turnMetadata: ChatTurnMetadata = {};
   private sessionUpdates: Partial<Conversation> | null = null;
   private lastEventSeq = 0;
+  private turnIds = false;
+  private turnId?: string;
 
   private activeQueue: AsyncEventQueue | null = null;
   private queryActive = false;
@@ -324,17 +326,21 @@ export class RemoteChatRuntime implements ChatRuntime {
     // The daemon restarts its event sequence for each runtime.query. Reset
     // before sending since events can arrive before the RPC acknowledgement.
     this.lastEventSeq = 0;
+    this.turnId = this.turnIds ? generateId('turn') : undefined;
     this.activeQueue = queue;
     this.queryActive = true;
 
     const params: RuntimeQueryParams = {
+      ...(this.turnId ? {turnId:this.turnId} : {}),
       ...(turn.request.revisesReviewId ? {revisesReviewId:turn.request.revisesReviewId} : {}),
       ...(vaultGrant(this) ? {vaultGrant:vaultGrant(this)} : {}),
       ...(vaultMode(this) === 'read' ? {vaultReadOnly:true} : {}),
       ...(vaultMode(this) === 'write' && this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),
       runtimeId,
       request: turnRequestToWire(turn.request),
-      history: conversationHistory,
+      // Codex resumes a saved thread on the Mac. Only an unbound or forked session needs local history.
+      history: this.mobileVault && this.providerId==='codex' && this.conversationState?.sessionId &&
+        !this.conversationState.providerState?.forkSource ? undefined : conversationHistory,
       options: queryOptionsToWire(queryOptions),
       conversation: this.conversationState,
       externalContextPaths: this.externalContextPaths,
@@ -607,9 +613,13 @@ export class RemoteChatRuntime implements ChatRuntime {
         void this.client.rpc('runtime.dispose', { runtimeId: result.runtimeId }).catch(() => undefined);
         throw new Error('Mac workspace could not be verified. Check your selection and host version.');
       }
+      this.turnIds = result.turnIds===true;
       this.runtimeId = result.runtimeId;
       this.applyState(result.state);
-      this.client.setQueryEventHandler(result.runtimeId, (seq, ev) => this.handleQueryEvent(seq, ev));
+      this.client.setQueryEventHandler(result.runtimeId, (seq, ev, id) => {
+        if (this.runtimeId!==result.runtimeId || (this.turnIds && (!this.activeQueue || !id || this.turnId!==id))) return;
+        this.handleQueryEvent(seq,ev);
+      });
       this.client.setRuntimeEventHandler(result.runtimeId, (kind, payload) => this.handleRuntimeEvent(kind, payload));
       this.client.setCallbackHandler(result.runtimeId, (kind, payload) => this.handleCallback(kind, payload));
       // Push current conversation state so resumes work after reconnects.
@@ -648,6 +658,7 @@ export class RemoteChatRuntime implements ChatRuntime {
       const result = await this.client.rpc<RuntimeAttachResult>('runtime.attach', {
         runtimeId,
         fromSeq: this.lastEventSeq,
+        ...(waiting && this.turnId ? {turnId:this.turnId} : {}),
         ...(this.grant && (this.grant.background || this.grant.turnMinutes) ? { sessionGrant: this.grant.id } : {}),
       } satisfies RuntimeAttachParams);
 
@@ -658,6 +669,11 @@ export class RemoteChatRuntime implements ChatRuntime {
         this.setReady(false);
         this.activeQueue?.close();
         this.activeQueue = null;
+        return;
+      }
+      if (result.turnMissing) {
+        if (waiting && this.activeQueue===waiting) waiting.push({k:'err',
+          error:'The Mac could not match this message to a turn. Check history before retrying. No message was resent.'});
         return;
       }
       // Replay arrives before the attach response. A replayed end wins over this fallback.
@@ -677,8 +693,8 @@ export class RemoteChatRuntime implements ChatRuntime {
   private handleQueryEvent(seq: number, ev: QueryEvent): void {
     if (seq <= this.lastEventSeq) return; // duplicate from replay
     if (seq > this.lastEventSeq + 1) {
-      this.activeQueue?.push({k: 'chunk', chunk: {type: 'notice', level: 'warning',
-        content: 'Some earlier output was unavailable after reconnecting. Check the conversation history before retrying.'}});
+      this.activeQueue?.push({k: 'chunk', chunk: {type: 'notice', level: 'info',
+        content: 'Reconnected. Some earlier output from this turn is missing here. Check chat history for the full reply.'}});
     }
     this.lastEventSeq = seq;
     if (ev.k === 'state') this.applyState(ev.state);
