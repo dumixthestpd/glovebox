@@ -48,3 +48,44 @@ test('bounds transport retries, and never retries a rejected request',async()=>{
   await expect(retryReview(denied)).rejects.toThrow();
   expect(denied).toHaveBeenCalledTimes(1);
 });
+
+test('reopens a verified proposal without transferring every block again, and expires on digest changes',async()=>{
+  const cache:{sha256?:string;item?:ReturnType<typeof queue.get>}={};
+  const offsets:number[]=[];
+  const load=()=>fetchReview(async offset=>{offsets.push(offset);return queue.part(id,offset);},undefined,cache);
+  const first=await load();
+  expect(offsets.length).toBeGreaterThan(1);
+  offsets.length=0;
+  expect(await load()).toEqual(first);
+  expect(offsets).toEqual([0]);
+  cache.sha256='different';
+  offsets.length=0;
+  expect(await load()).toEqual(first);
+  expect(offsets.length).toBeGreaterThan(1);
+});
+
+test('new clients receive a small patch against the original immutable text, never a staged file replacement',()=>{
+  const path='Course/Transcripts.txt';
+  const base='sample\n'.repeat(12000)+'old line\n';
+  const filename='new.txt';
+  const read={ok:true,path,revision:'transcript',base64:Buffer.from(base).toString('base64'),textPatches:true};
+  queue.remember(read);
+  read.base64='';
+  const proposed=Buffer.from(base+'new line\n').toString('base64');
+  const edit=queue.textPatch(path,'transcript',{filename,base64:proposed});
+  expect(edit).toHaveProperty('patch');
+  expect(edit).not.toHaveProperty('base64');
+  expect(JSON.stringify(edit).length).toBeLessThan(1024);
+  expect(()=>queue.textPatch(path,'transcript',{filename:'new.js',base64:proposed})).toThrow();
+  queue.reset();
+  expect(()=>queue.textPatch(path,'transcript',{filename,base64:proposed})).toThrow();
+});
+
+test('text patch support depends on the device that supplied this revision',()=>{
+  queue.remember({ok:true,path:'A.txt',revision:'old',text:'one'});
+  queue.remember({ok:true,path:'B.txt',revision:'new',text:'two',textPatches:true});
+  expect(queue.supportsPatch('old')).toBe(false);
+  expect(queue.supportsPatch('new')).toBe(true);
+  queue.reset();
+  expect(queue.supportsPatch('new')).toBe(false);
+});

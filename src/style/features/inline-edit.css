@@ -630,27 +630,44 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
   background: rgba(var(--color-green-rgb), 0.32);
 }
 
-.glovebox-change-nav {
+.pocket-codex-merge-pane {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  padding: var(--size-4-2);
+  overflow: auto;
+  background: var(--background-primary);
+}
+
+.pocket-codex-merge-nav {
   display: flex;
   align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-block: 8px;
 }
-.glovebox-change-body {
-  overflow: auto;
-  max-height: min(42vh, 32rem);
-  overscroll-behavior: contain;
-  margin-top: 8px;
+
+.pocket-codex-merge-nav small { flex: 1; }
+.pocket-codex-merge-editor { min-height: 120px; height: 48vh; }
+.pocket-codex-merge-pane .pocket-codex-merge-editor { flex: 1; height: auto; }
+.pocket-codex-merge-editor .cm-editor { height: 100%; }
+.pocket-codex-merge-editor .cm-scroller { overflow: auto; }
+.pocket-codex-merge-editor .cm-chunkButtons button { min-height: 30px; margin: 2px; }
+.pocket-codex-merge-editor .cm-deletedChunk { background: rgba(var(--color-red-rgb, 235, 86, 86), .14); }
+.pocket-codex-merge-editor .cm-changedLine { background: rgba(var(--color-green-rgb, 60, 180, 110), .14); }
+.pocket-codex-merge-pane .modal-button-container { flex-wrap: wrap; gap: 4px; }
+.pocket-codex-merge-editor .cm-editor .cm-deletedChunk .cm-chunkButtons {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  background: var(--background-primary);
 }
-.glovebox-change-body > div { padding: 8px 12px; }
-.glovebox-change-old { background: rgba(var(--color-red-rgb, 235, 86, 86), 0.12); border-left: 3px solid var(--text-error, #ed6767); }
-.glovebox-change-new { background: rgba(var(--color-green-rgb), 0.12); border-left: 3px solid var(--color-green, #4daf7c); }
-.pocket-codex-file-review .glovebox-change-body pre {
-  max-height: none;
-  background: transparent;
-  padding: 0;
-  margin-block: 6px;
-  overflow-wrap: anywhere;
-  font: inherit;
+.pocket-codex-merge-editor .cm-editor .cm-gutters,
+.pocket-codex-merge-editor .cm-editor .cm-collapsedLines {
+  color: var(--text-muted);
+  background: var(--background-secondary, #333);
 }
+.pocket-codex-merge-pane, .pocket-codex-merge-editor { min-width: 0; box-sizing: border-box; }

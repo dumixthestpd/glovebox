@@ -606,6 +606,7 @@ export class PocketCodexServer {
           };
           // Large device-bound attachments use the resumable review download, including Full sync.
           const encoded = (payload as {base64?:unknown})?.base64;
+          if (canQueue && (payload as {patch?:unknown})?.patch && Buffer.byteLength(JSON.stringify(payload))>256*1024) return queue();
           if (canQueue && typeof encoded==='string' && encoded.length>256*1024) return queue();
           if (canQueue && (host.deferReviews || host.reviews?.shouldQueueSource(args) || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
@@ -655,7 +656,9 @@ export class PocketCodexServer {
             return await stageDeviceFile(workspace, result, staged, live);
           }
           if (args.action !== 'deliver' && args.action !== 'edit_file') return await deviceCall(request);
-          const payload = await prepareDelivery(workspace, args.filename);
+          const prepared = await prepareDelivery(workspace, args.filename);
+          const payload = args.action==='edit_file' && typeof args.path==='string' && host.reviews?.supportsPatch(args.revision)
+            ? host.reviews.textPatch(args.path,args.revision,prepared) : prepared;
           if ((!canQueue && host.ownerSocket !== owner) || !host.queryRunning) return null;
           return await deviceCall({
             ...payload, action: args.action, path: args.path, revision: args.revision, folder: args.folder,
@@ -882,6 +885,7 @@ export class PocketCodexServer {
           void host.runtime.cleanup();
         }
         if (host.elevated) this.stopFullAccess(host);
+        host.reviews?.releaseText();
         const staged = [...host.stagedFiles];
         host.stagedFiles = new Set();
         await Promise.allSettled(staged.map(remove => remove()));

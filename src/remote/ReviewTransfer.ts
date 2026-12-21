@@ -14,7 +14,7 @@ export async function retryReview<T>(send:()=>Promise<T>):Promise<T> {
 }
 
 export async function fetchReview(read:(offset:number)=>Promise<PendingItem | ReviewPart>,
-  progress?:(received:number,total:number)=>void):Promise<PendingItem> {
+  progress?:(received:number,total:number)=>void,cache?:{sha256?:string;item?:PendingItem}):Promise<PendingItem> {
   let offset=0;
   let bytes:Uint8Array<ArrayBuffer> | undefined;
   let hash:string | undefined;
@@ -30,6 +30,8 @@ export async function fetchReview(read:(offset:number)=>Promise<PendingItem | Re
     if (!bytes) {
       hash=block.sha256;
       if (!hash || !/^[a-f0-9]{64}$/.test(hash)) throw new Error('Missing review digest.');
+      // A new first block verifies that this review still exists and has not changed.
+      if (cache?.sha256===hash && cache.item) return cache.item;
       bytes=new Uint8Array(block.total);
     }
     const part=atob(block.part);
@@ -41,7 +43,9 @@ export async function fetchReview(read:(offset:number)=>Promise<PendingItem | Re
       if (Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')!==hash) {
         throw new Error('Review integrity check failed. Refresh and try again.');
       }
-      return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as PendingItem;
+      const item=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as PendingItem;
+      if (cache) { cache.sha256=hash;cache.item=item; }
+      return item;
     }
   }
 }

@@ -10,6 +10,7 @@ import { getRemoteClient } from './registration';
 import { ReviewFeedback } from './ReviewFeedback';
 import { deferredAction, directReview, inspectReviews, ReviewGate, type ReviewKind, reviewPass, splitReviews } from './ReviewQueue';
 import { fetchReview, retryReview } from './ReviewTransfer';
+import { isText } from './textPatch';
 import type { VaultPermission } from './VaultAccess';
 
 const gates = new WeakMap<App,ReviewGate>();
@@ -130,8 +131,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       changed();
     });
   };
+  const cache:{sha256?:string;item?:PendingItem}={};
   const get = (id:string, report?:(received:number,total:number)=>void) =>
-    fetchReview(offset=>client.rpc('review.get',{vaultName,id,offset}),report);
+    fetchReview(offset=>client.rpc('review.get',{vaultName,id,offset}),report,cache);
   const feedbackQueue=new ReviewFeedback({
     read:localFeedback,
     save:(id,value)=>app.saveLocalStorage('glovebox.feedback.'+id,value ?? null),
@@ -152,6 +154,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     if (applied) await retryReview(acknowledge);
     else await acknowledge();
     ++request;
+    cache.item=undefined;
     app.saveLocalStorage('glovebox.revision.' + id, null);
     app.saveLocalStorage('glovebox.conflict.'+id,null);
     queued = queued.filter(item => item.id !== id);
@@ -464,19 +467,21 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         const kind = item.action === 'replace' && !alreadySaved && !revised && !item.uncertain
           ? (item.revisionGroup && kinds.get(item.revisionGroup)) || 'Needs checking' : undefined;
         const outdated = kind === 'Conflict';
-        const compare=item.action==='edit_file' && /\.txt$/i.test(item.path) && conflict(item.id)==='Compare versions';
+        const textEdit=item.action==='edit_file' && isText(item.path);
+        const compare=textEdit && conflict(item.id)==='Compare versions';
+        const staleLabel=textEdit && /^(Conflict|Close the open text editor|The long note was read)/.test(conflict(item.id) ?? '');
         if (kind) name.createEl('b',{text:kind,cls:outdated?'pocket-codex-conflict-label':'pocket-codex-edit-label'});
         const prior=earlier.includes(item);
         if (prior) line.addClass('glovebox-earlier');
         const state=alreadySaved ? 'Saved locally' : item.uncertain ? 'Check previous save' :
           revised ? item.feedback?.state==='processing' ? 'Revising' : item.feedback?.state==='attention' ?
             'Needs attention' : item.feedback ? (chat?.owns(item.feedback.chat) ? 'Queued on Mac' : 'Queued in another chat') :
-            localFeedback(item.id) ? 'Waiting to upload' : 'Awaiting revision' : (conflict(item.id)==='Conflict' && kind ? null : conflict(item.id)) || (prior ? 'Earlier version' :
+            localFeedback(item.id) ? 'Waiting to upload' : 'Awaiting revision' : (staleLabel?'Review changes':conflict(item.id)==='Conflict' && kind ? null : conflict(item.id)) || (prior ? 'Earlier version' :
           eligible(item) ? 'Waiting for device' : outdated ? 'Choose a version' : item.vaultGrant ? 'Awaiting approval' :
           item.revisionGroup && earlier.some(old=>old.revisionGroup===item.revisionGroup) ? 'Latest version' : 'Awaiting approval');
         const title=name.createEl('strong',{text:item.heading ?? item.path.split('/').pop()});
         title.title=item.path;
-        const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':item.action==='edit_file'?'Update file':item.action;
+        const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':textEdit?'Text changes':item.action==='edit_file'?'Update file':item.action;
         name.createEl('small',{text:[state,action,new Date(item.created).toLocaleString()].filter(Boolean).join(' · ')});
         if (item.path.includes('/')) name.createEl('small',{text:item.heading ? item.path : item.path.slice(0,item.path.lastIndexOf('/'))});
         const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});

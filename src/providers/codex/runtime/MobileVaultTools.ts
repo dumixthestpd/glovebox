@@ -19,7 +19,7 @@ export const mobileInstructions = [
   readHelp,
   'For explicit MCP installation requests, use mobile_install_mcp for supported presets. It obtains device confirmation. Default to presets only unless the current turn explicitly allows native Codex registration. Never bypass a declined or uncertain installation.',
   'The user edits their live mobile Obsidian vault. The execution workspace is separate. Use it for code and computations only. Never write notes there or fall back to a synced copy.',
-  'Use mobile_find and mobile_read for Vault files. If read returns text use mobile_replace. For an existing note whose text is exactly the empty string, pass before="" and the new note in after. Preserve its path. If read returns a filename edit that temporary workspace copy and call mobile_edit_file with the original Vault path and revision. Use mobile_deliver only to create new files.',
+  'Use mobile_find and mobile_read for Vault files. If read returns text use mobile_replace. For an existing note whose text is exactly the empty string, pass before="" and the new note in after. Preserve its path. For staged text files with textPatches, inspect the temporary copy and use mobile_replace on an exact passage, even in a large transcript or source file. For multiple related hunks, edit the temporary copy and use mobile_edit_file to send a text patch. Binary edits require the edited file. Always use the original Vault path and revision. Use mobile_deliver only to create new files.',
   'For requested file organization, work one file at a time. Use mobile_move or mobile_trash after a fresh mobile_read of the source. For duplicates always supply keep so the device checks both copies. If they differ, preserve both. Never simulate deletion with an empty edit. If the required tool is absent, explain that the device plugin and Mac host must both support it and a new chat may be needed.',
   'Handle Vault operations yourself. Subagents and shell commands cannot access the live Vault. For “this note” or an omitted path, call mobile_read with no path to read the active note.',
   'For an edit request, submit the actual proposed change in this turn. The device enforces Vault access. Read blocks changes. In Write mode mobile_replace opens the review for approval. Full can save directly. Trust the returned status. Do not ask for approval in chat or stop after drafting. The same review applies to mobile_edit_file and mobile_deliver.',
@@ -91,7 +91,7 @@ export function registerMobileTools(registry: CodexDynamicToolRegistry, call: (r
   add('find', 'Find visible device Vault file paths by optional path substring and return the active path.', ['query'], []);
   add('read', 'Read a visible Vault file. Omit path for the active note. ' + readHelp, ['path'], []);
   const edit = ['path', 'revision', 'filename'];
-  add('edit_file', 'Replace the exact existing device file reviewed by mobile_read. Supply a workspace root filename with matching extension, the original Vault path and revision. Wait for the device result.', edit, edit);
+  add('edit_file', 'Submit a patch for the text file read with mobile_read, or update binary contents. Supply a workspace root filename with matching extension, the original Vault path and revision. Wait for the device result.', edit, edit);
   const fields = ['path', 'revision', 'before', 'after'];
   add('replace', 'Replace one exact unique passage from the last mobile_read note. Before is existing text and after is its replacement. The device enforces permissions. Wait for the result.', fields, fields);
 }

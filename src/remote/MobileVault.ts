@@ -10,10 +10,11 @@ import { DeviceRead, parseRead } from './DeviceRead';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
 import { reviewPassage } from './ReviewQueue';
-import { showTextChanges } from './TextFileReview';
+import { editorText, showTextChanges, textEdits, TextReviewPane } from './TextFileReview';
+import { decodeText, isText, patchText } from './textPatch';
 import type { VaultPermission } from './VaultAccess';
 
-type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
+type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array; textPatches?:boolean });
 
 type Review = {
   permission: VaultPermission;
@@ -21,7 +22,7 @@ type Review = {
   resolving?: boolean;
   fileChanges?: boolean;
   retarget?: (selection: {start:number; base:string}, draft:string) => void;
-  inline?: InlineReview;
+  inline?: InlineReview | TextReviewPane;
   operation?: 'move' | 'trash' | 'mkdir';
   target: string;
   generation: number;
@@ -34,10 +35,6 @@ function encode(bytes: Uint8Array): string {
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 16384) parts.push(String.fromCharCode(...bytes.subarray(i, i + 16384)));
   return btoa(parts.join(''));
-}
-
-function isText(path: string) {
-  return /\.(md|txt|canvas|base|json|jsonl|yaml|yml|csv|tsv|xml|html?|css|js|ts|py|tex|bib|svg|toml|ini|log|rst|org|mdx|sql|sh|excalidraw)$/i.test(path);
 }
 
 async function fingerprint(bytes: Uint8Array): Promise<string> {
@@ -60,7 +57,7 @@ export function uniqueRange(text: string, before: string): number {
 export class MobileVault {
   private readonly transfer = new DeviceRead();
   private snapshot?: Snapshot;
-  private modal?: Modal | InlineReview;
+  private modal?: Modal | InlineReview | TextReviewPane;
   private generation = 0;
   private canDefer = false;
   private reviewingPending = false;
@@ -101,20 +98,23 @@ export class MobileVault {
     this.changedTextFile=false;
     if (!['deliver','mkdir'].includes(action)) {
       const read = await this.call({action:'read',path:payload.path}) as {ok:boolean};
-      const snapshot = this.snapshot;
+      const snapshot = this.textSnapshot();
       if (!read.ok || !snapshot || !digest || !crypto.subtle) throw new Error(('error' in read && typeof read.error==='string' && read.error) || 'Cannot verify the original file.');
-      const wholeText=action==='edit_file' && /\.txt$/i.test(snapshot.path);
+      const wholeText=action==='edit_file' && 'text' in snapshot;
       const data = 'bytes' in snapshot ? snapshot.bytes : new TextEncoder().encode(snapshot.text);
       const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
-      const mismatch=Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest;
-      if (wholeText && typeof payload.base64==='string') {
-        if (this.view(snapshot.file)) throw new Error('Close the open text editor before replacing this file.');
-        if (('base64' in read ? read.base64 : encode(data))===payload.base64) return {ok:true,status:'already_saved'};
+      const currentHash=Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+      const mismatch=currentHash!==digest;
+      if (wholeText) {
+        if (payload.resultDigest===currentHash ||
+            (typeof payload.base64==='string' && ('base64' in read ? read.base64 : encode(data))===payload.base64)) {
+          if (editorText(await this.app.vault.read(snapshot.file))!==editorText(snapshot.text)) throw new Error('Save your current edits before confirming this file.');
+          return {ok:true,status:'already_saved'};
+        }
         if (mismatch && automatic) return {ok:false,status:'source_changed',error:'Text changed on this device. Compare the versions.'};
         this.changedTextFile=mismatch;
-        this.snapshot={file:snapshot.file,path:snapshot.path,revision:snapshot.revision,bytes:data};
       } else if (mismatch) {
-        if ((!id && !automatic) || uncertain || action!=='replace' || !('text' in snapshot) || !/\.(md|txt)$/i.test(snapshot.path) ||
+        if ((!id && !automatic) || uncertain || action!=='replace' || !('text' in snapshot) ||
             typeof payload.before!=='string' || typeof payload.after!=='string') {
           if (automatic) return {ok:false,status:'conflict'};
           throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
@@ -123,7 +123,7 @@ export class MobileVault {
         const passage=reviewPassage(text,payload.before);
         if (passage.kind!=='exact') {
           if (automatic) return {ok:false,status:'conflict'};
-          if (/\.txt$/i.test(path)) throw new Error('The original passage is missing or repeated. Request a fresh edit.');
+          if (!/\.md$/i.test(path)) throw new Error('The original passage is missing or repeated. Request a fresh edit.');
           const located=passage.kind==='section';
           const draft=payload.after;
           const original = payload.before;
@@ -231,7 +231,7 @@ export class MobileVault {
         finish(feedback ? 'revise' : deferred ? 'defer' : 'rejected');
       };
       modal.onOpen = () => {
-        const accept = fileChanges ? 'Save selected changes' : resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        const accept = fileChanges ? 'Save changes' : resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
         modal.setTitle(fileChanges ? 'Compare text versions' : resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
@@ -258,7 +258,7 @@ export class MobileVault {
         request.onclick = () => {
           if (applying || finished) return;
           if (resolving && input && !input.hidden) { new Notice('Finish or cancel the merge first.'); return; }
-          if (this.revise && !inline && request.textContent !== 'Submit feedback') {
+          if (this.revise && !inline && !fileChanges && request.textContent !== 'Submit feedback') {
             request.textContent = 'Submit feedback';
             comment.focus();
             return;
@@ -328,12 +328,90 @@ export class MobileVault {
           }
         };
       };
-      try { modal.open(); } catch { finish('rejected'); modal.close(); }
+      try { modal.open(); } catch (e) { new Notice(e instanceof Error ? e.message : 'Could not display review.'); finish('rejected'); modal.close(); }
     });
+  }
+
+  private textSnapshot() {
+    const prior=this.snapshot;
+    if (prior && 'bytes' in prior && prior.textPatches) {
+      this.snapshot={file:prior.file,path:prior.path,revision:prior.revision,text:decodeText(prior.bytes)};
+    }
+    return this.snapshot;
+  }
+
+  private async reviewText(file:TFile, target:string, source:string, draft:string, generation:number, permission:VaultPermission) {
+    const {vault}=this.app;
+    const view=this.view(file);
+    const current=()=>this.generation===generation && file.path===target && vault.getFileByPath(target)===file;
+    if (!current() || new TextEncoder().encode(draft).length>maxDelivery) throw new Error('Invalid text edit or file too large.');
+    const inline=view?.contentEl?.isConnected && view.leaf ? new TextReviewPane(this.app,view,target,this.pendingId) : undefined;
+    let comparison:ReturnType<typeof showTextChanges>|undefined;
+    try {
+      return await this.review({
+        permission,target,generation,inline,fileChanges:true,
+        next:'Read again with mobile_read and patch the specific lines using mobile_replace.',
+        render: content=>{
+          content.addClass('pocket-codex-file-review');
+          content.createEl('strong',{text:target});
+          comparison=showTextChanges(content,source,draft,this.changedTextFile);
+          const controls=renderReviewActions(content);
+          controls.feedback.hidden=true;
+          return controls;
+        },
+        apply:async(_,started)=>{
+          const output=comparison?.value() ?? draft;
+          if (new TextEncoder().encode(output).length>maxDelivery || output.includes('\0')) throw new Error('Invalid text edit.');
+          const open=this.view(file);
+          let expected=output;
+          if (open) {
+            const disk=await vault.read(file);
+            const from=editorText(source);
+            const editor=open.editor;
+            if (!current() || this.view(file)!==open || editor.getValue()!==from || editorText(disk)!==from) {
+              throw new Error('File changed during comparison.');
+            }
+            expected=editorText(output);
+            const changes=textEdits(from,expected).map(c=>({
+              from:editor.offsetToPos(c.from),to:editor.offsetToPos(c.to),text:c.text,
+            }));
+            if (!changes.length) return;
+            started();
+            editor.transaction({changes});
+            await open.save();
+          } else {
+            await vault.process(file,live=>{
+              if (!current() || this.view(file) || live!==source) throw new Error('File changed during comparison.');
+              if (live===output) return live;
+              started();
+              return output;
+            });
+          }
+          const saved=await vault.read(file);
+          if (!current() || (open?editorText(saved):saved)!==expected) throw new Error('Save unconfirmed.');
+        },
+      });
+    } finally { comparison?.destroy(); }
   }
 
   private async fileReview(raw: Record<string, unknown>, generation: number, permission: VaultPermission) {
     const { filename, base64, action, path, revision } = raw;
+    if (action==='edit_file' && typeof path==='string' && (isText(path) || (this.snapshot && ('text' in this.snapshot || this.snapshot.textPatches)))) {
+      const prior=this.textSnapshot();
+      if (!prior || !('text' in prior) || prior.path!==path || prior.revision!==revision ||
+          typeof filename!=='string' || extension(filename)!==extension(path) || !visible(filename) || filename.includes('/')) {
+        throw new Error('Read the exact file again before editing.');
+      }
+      let draft:string;
+      if (raw.patch && typeof raw.patch==='object') {
+        draft=patchText(prior.text,raw.patch as Parameters<typeof patchText>[1]);
+      } else {
+        if (typeof base64!=='string' || base64.length>Math.ceil(maxDelivery/3)*4) throw new Error('Invalid text proposal.');
+        draft=decodeText(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)));
+      }
+      this.snapshot=undefined;
+      return this.reviewText(prior.file,path,prior.text,draft,generation,permission);
+    }
     if (typeof filename !== 'string' || typeof base64 !== 'string' || base64.length > Math.ceil(maxDelivery / 3) * 4) {
       throw new Error('Invalid file.');
     }
@@ -362,20 +440,13 @@ export class MobileVault {
     if (prior && this.snapshot !== prior) throw new Error('Read the file again.');
     if (prior) this.snapshot = undefined;
     const previews: Array<() => void> = [];
-    const textReview=!!previous && /\.txt$/i.test(target);
-    let merged:(()=>string)|undefined;
     try {
       return await this.review({
-        permission, target, generation, fileChanges:textReview,
+        permission, target, generation,
         next: prior ? 'Read again with mobile_read, revise the export and call mobile_edit_file.' : 'Revise the export and call mobile_deliver again.',
         render: content => {
           content.createEl('p', { text: (prior ? 'Replace · ' : 'Create · ') + target });
           content.addClass?.('pocket-codex-file-review');
-          if (previous && textReview) {
-            const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-            merged=showTextChanges(content,decoder.decode(previous),decoder.decode(bytes),this.changedTextFile);
-            return renderReviewActions(content);
-          }
           const show = (label: string, data: Uint8Array, summary: string) => {
             content.createEl('small', { text: label + ' · ' + summary });
             const ext = extension(target);
@@ -401,8 +472,7 @@ export class MobileVault {
             await writeAttachment(vault, target, bytes);
             return;
           }
-          const output=merged ? new TextEncoder().encode(merged()) : bytes;
-          checkDelivery(filename,output);
+          const output=bytes;
           const current = await vault.readBinary(prior.file);
           if (generation !== this.generation || prior.file.path !== target || vault.getFileByPath(target) !== prior.file ||
               !sameBytes(current, previous) || this.view(prior.file)) throw new Error('File changed.');
@@ -420,8 +490,18 @@ export class MobileVault {
   }
 
   private view(file: TFile): MarkdownView | undefined {
-    return this.app.workspace.getLeavesOfType('markdown').map(leaf => leaf.view)
-      .find((view): view is MarkdownView => view instanceof MarkdownView && view.file === file && view.getMode() === 'source');
+    const workspace=this.app.workspace;
+    const markdown=workspace.getLeavesOfType('markdown').map(leaf=>leaf.view)
+      .find((view):view is MarkdownView=>view instanceof MarkdownView && view.file===file && view.getMode()==='source');
+    if (markdown) return markdown;
+    let source:MarkdownView|undefined;
+    workspace.iterateAllLeaves?.(leaf=>{
+      const candidate=leaf.view as MarkdownView;
+      if (source || leaf.view instanceof MarkdownView || candidate.file!==file) return;
+      if (typeof candidate.editor?.getValue==='function' && typeof candidate.editor.transaction==='function' &&
+          typeof candidate.editor.offsetToPos==='function' && typeof candidate.save==='function') source=candidate;
+    });
+    return source;
   }
 
   private async organize(action: 'move' | 'trash', raw: Record<string, unknown>, generation: number, permission: VaultPermission) {
@@ -609,13 +689,17 @@ export class MobileVault {
           const bytes = view && text !== undefined ? new TextEncoder().encode(text) :
             new Uint8Array(await vault.readBinary(file));
           if (bytes.length > maxDelivery || this.generation !== generation || this.modal) throw new Error('File unavailable.');
-          this.snapshot = { file, path: target, revision: crypto.randomUUID(), bytes };
-          return { ok: true, path: target, revision: this.snapshot.revision, base64: encode(bytes) };
+          let textPatches=isText(target);
+          if (!textPatches && !/\.(pdf|png|jpe?g|webp|gif|zip|docx|xlsx|pptx|mp[34]|wav|m4a|bin)$/i.test(target)) {
+            try { decodeText(bytes); textPatches=true; } catch { /* Binary attachment. */ }
+          }
+          this.snapshot = { file, path: target, revision: crypto.randomUUID(), bytes, textPatches };
+          return { ok: true, path: target, revision: this.snapshot.revision, base64: encode(bytes), ...(textPatches?{textPatches:true}:{}) };
         }
         this.snapshot = { file, path: target, text, revision: crypto.randomUUID() };
-        return { ok: true, path: target, revision: this.snapshot.revision, text, selection: view?.editor.getSelection() };
+        return { ok: true, path: target, revision: this.snapshot.revision, text, textPatches:true, selection: view?.editor.getSelection?.() };
       }
-      const snapshot = this.snapshot;
+      const snapshot = this.textSnapshot();
       if (action !== 'replace' || !snapshot || !('text' in snapshot) || snapshot.path !== target || snapshot.file !== file || revision !== snapshot.revision ||
           typeof before !== 'string' || typeof after !== 'string' || after.length > 60000) {
         throw new Error('Read this note first and supply the returned revision and replacement.');
@@ -624,7 +708,6 @@ export class MobileVault {
       if (selectedStart !== undefined && (!before.trim() || offset < 0 || !snapshot.text.startsWith(before, offset))) {
         throw new Error('Note changed. Select the passage again.');
       }
-      const editorText = (value: string) => value.replace(/\r\n/g, '\n');
       if (view ? view.editor.getValue() !== editorText(snapshot.text) : await vault.read(file) !== snapshot.text) {
         throw new Error('Note changed. Read it again.');
       }
@@ -632,6 +715,10 @@ export class MobileVault {
         throw new Error('Read the note again.');
       }
       this.snapshot = undefined;
+      if (!/\.md$/i.test(target) || (selectedStart===undefined && view?.contentEl?.isConnected && view.leaf)) {
+        const draft=snapshot.text.slice(0,offset)+after+snapshot.text.slice(offset+before.length);
+        return this.reviewText(file,target,snapshot.text,draft,generation,permission);
+      }
       return await this.review({
         permission, replacement:after, target, generation, resolving:selectedStart !== undefined,
         next: 'Continue this turn. Call mobile_read for this path, then mobile_replace with the revised proposal based on the feedback.',

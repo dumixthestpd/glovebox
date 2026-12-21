@@ -3,8 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { extension } from '../../src/remote/attachment';
 import type { FeedbackInput, FeedbackRecord, PendingItem, PendingSummary } from '../../src/remote/pendingTypes';
 import type { ReviewPart } from '../../src/remote/ReviewTransfer';
+import { decodeText, makePatch } from '../../src/remote/textPatch';
 import { privateDir } from './mobileWorkspace';
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -22,14 +24,33 @@ class MissingReview extends Error {
 export class PendingReviews {
   private missingTarget=false;
   private readonly folder: string;
-  private readonly sources = new Map<string,{path:string; digest:string;text?:string}>();
+  private readonly sources = new Map<string,{path:string; digest:string;text?:string;textPatches?:boolean}>();
   private liveRevision?:string;
+  private patchSource?:{path:string;revision:string;data:Buffer};
+
+  supportsPatch(revision:unknown) {
+    return typeof revision==='string' && this.sources.get(revision)?.textPatches===true;
+  }
+
+  releaseText() { this.patchSource=undefined; }
+
+  textPatch(path:string,revision:unknown,proposed:{filename:string;base64:string}) {
+    const source=this.patchSource;
+    if (!source || source.path!==path || source.revision!==revision || extension(proposed.filename)!==extension(path)) {
+      throw new Error('Read this file again on the current device before sending a text patch.');
+    }
+    const bytes=Buffer.from(proposed.base64,'base64');
+    const patch=makePatch(decodeText(source.data),decodeText(bytes));
+    return {filename:proposed.filename,patch,resultDigest:hash(bytes)};
+  }
+
   private revision?:{id:string;path:string;digest?:string;before:unknown;action:unknown};
 
   reset() {
     this.missingTarget=false;
     this.revision = undefined;
     this.sources.clear();
+    this.releaseText();
     this.detached();
   }
 
@@ -45,12 +66,15 @@ export class PendingReviews {
   }
 
   remember(raw: unknown) {
-    const read = raw as {ok?:boolean; path:string; revision:string; text?:string; base64?:string} | null;
+    const read = raw as {ok?:boolean; path:string; revision:string; text?:string; base64?:string; textPatches?:boolean} | null;
     if (!read?.ok || !read.path || !read.revision) return;
     const data = read.text ?? (read.base64 !== undefined ? Buffer.from(read.base64,'base64') : undefined);
     if (data === undefined) return;
     this.liveRevision = read.revision;
-    this.sources.set(read.revision,{path:read.path,digest:hash(data),text:read.path===this.revision?.path ? read.text : undefined});
+    if (read.textPatches===true) {
+      this.patchSource={path:read.path,revision:read.revision,data:typeof data==='string'?Buffer.from(data):data};
+    }
+    this.sources.set(read.revision,{path:read.path,digest:hash(data),textPatches:read.textPatches,text:read.path===this.revision?.path ? read.text : undefined});
   }
 
   private file(id: string) {
