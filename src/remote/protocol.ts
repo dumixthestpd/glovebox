@@ -154,7 +154,7 @@ export type ServerMessage =
   | { t: 'rpc.err'; id: number; error: string }
   | { t: 'q.ev'; runtimeId: string; turnId?: string; seq: number; ev: QueryEvent }
   | { t: 'cb'; cbId: number; runtimeId: string; kind: CallbackKind; payload: unknown }
-  | { t: 'ev'; runtimeId: string; kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged'; payload: unknown };
+  | { t: 'ev'; runtimeId: string; kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged' | 'questionClosed'; payload: unknown };
 
 // ---------------------------------------------------------------------------
 // RPC method params/results

@@ -498,11 +498,20 @@ describe('CodexChatRuntime', () => {
   });
 
   describe('ensureReady - app-server lifecycle', () => {
+    it('enables native choices for Glovebox device chats', async () => {
+      runtime.setMobileVaultHandler(jest.fn());
+      await runtime.ensureReady();
+      expect(MockedProcessClass).toHaveBeenCalledWith(expect.objectContaining({
+        args: ['app-server', '--listen', 'stdio://', '-c', 'features.default_mode_request_user_input=true'],
+      }));
+    });
+
     it('spawns the app-server process', async () => {
       await runtime.ensureReady();
 
       expect(MockedProcessClass).toHaveBeenCalledWith(expect.objectContaining({
         command: '/usr/local/bin/codex',
+        args: ['app-server', '--listen', 'stdio://'],
         spawnCwd: '/test/vault',
         targetCwd: '/test/vault',
         env: expect.objectContaining({

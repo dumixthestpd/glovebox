@@ -355,3 +355,33 @@ it.each([true,false])('matches the outstanding turn after a lost acknowledgement
   expect(client.rpc.mock.calls.filter(([m])=>m==='runtime.query')).toHaveLength(1);
   runtime.cleanup();
 });
+
+it('returns selected answers and dismisses only the matching expired question', async () => {
+  const client = {
+    setQueryEventHandler: jest.fn(), setRuntimeEventHandler: jest.fn(), setCallbackHandler: jest.fn(),
+    rpc: async () => ({ runtimeId: 'lab', state: {} }),
+  };
+  const runtime = new RemoteChatRuntime({
+    client: client as never, providerId: 'codex', capabilities: {} as never,
+  });
+  await runtime.ensureReady();
+  const ask = client.setCallbackHandler.mock.calls[0][1];
+  const emit = client.setRuntimeEventHandler.mock.calls[0][1];
+  const input = { questions: [{ id: 'scope', question: 'Which part?', options: [{ label: 'Intro' }, { label: 'All' }] }] };
+  runtime.setAskUserQuestionCallback(async data => {
+    expect(data).toEqual(input);
+    return { scope: 'Intro' };
+  });
+  await expect(ask('askUser', { input, questionId: 1 })).resolves.toEqual({ scope: 'Intro' });
+  let current: AbortSignal | undefined;
+  runtime.setAskUserQuestionCallback((_, signal) => new Promise(resolve => {
+    current = signal;
+    signal?.addEventListener('abort', () => resolve(null));
+  }));
+  const pending = ask('askUser', { input, questionId: 2 });
+  emit('questionClosed', 1);
+  expect(current?.aborted).toBe(false);
+  emit('questionClosed', 2);
+  expect(current?.aborted).toBe(true);
+  await expect(pending).resolves.toBeNull();
+});

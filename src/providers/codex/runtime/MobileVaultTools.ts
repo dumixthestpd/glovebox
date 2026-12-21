@@ -13,6 +13,9 @@ export const folderInstructions = [
 
 
 export const mobileInstructions = [
+  'When a material choice needs the user, use request_user_input with concise, distinct options and allow a custom answer. If unavailable, ask in chat. An unanswered question grants no permission. Use the device review and approval controls for authorization.',
+  'Edit existing notes one coherent change at a time. Match the size to the note and task: a line for a correction, a paragraph or section for a rewrite. Use the smallest unique passage with mobile_replace. Keep related lines together and separate unrelated sections into independent changes. Preserve untouched text. Avoid whole-note replacements unless explicitly requested or the entire note is the change.',
+  'After an applied edit, read the note again for a fresh revision before the next edit. For queued edits keep targets independent and non-overlapping. Never build on a pending draft as if saved. If a later change depends on it, flag that dependency and continue other independent work.',
   readHelp,
   'For explicit MCP installation requests, use mobile_install_mcp for supported presets. It obtains device confirmation. Default to presets only unless the current turn explicitly allows native Codex registration. Never bypass a declined or uncertain installation.',
   'The user edits their live mobile Obsidian vault. The execution workspace is separate. Use it for code and computations only. Never write notes there or fall back to a synced copy.',

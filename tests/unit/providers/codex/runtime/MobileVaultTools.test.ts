@@ -43,3 +43,10 @@ it('distinguishes automatic sync and supports initializing empty notes',()=>{
   expect(folderInstructions).toContain('automatic:true');
   expect(mobileInstructions).toContain('empty string');
 });
+
+it('guides native clarification and independent Vault edits', () => {
+  expect(mobileInstructions).toContain('request_user_input');
+  expect(mobileInstructions).toContain('one coherent change');
+  expect(mobileInstructions).toContain('fresh revision');
+  expect(mobileInstructions).toContain('unrelated sections');
+});

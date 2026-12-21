@@ -288,6 +288,9 @@ export class CodexChatRuntime implements ChatRuntime {
     const promptSettings = this.getSystemPromptSettings();
     const promptKey = computeSystemPromptKey(promptSettings);
     const launchSpec = await resolveCodexAppServerLaunchSpec(this.plugin, this.providerId);
+    if (this.mobileVault) {
+      launchSpec.args = [...launchSpec.args, '-c', 'features.default_mode_request_user_input=true'];
+    }
     if (this.deviceBridge) {
       if (launchSpec.target.method === 'wsl') throw new Error('Device bridge requires a native host.');
       if (this.deviceBridge.codexHome) launchSpec.env = { ...launchSpec.env, CODEX_HOME: this.deviceBridge.codexHome };

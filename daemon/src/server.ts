@@ -915,8 +915,8 @@ export class PocketCodexServer {
       return (result ?? 'deny') as Awaited<ReturnType<NonNullable<Parameters<ChatRuntime['setApprovalCallback']>[0]>>>;
     });
 
-    runtime.setAskUserQuestionCallback(async (input) => {
-      const result = await this.bridgeCallback(host, 'askUser', { input: jsonSafe(input) });
+    runtime.setAskUserQuestionCallback(async (input, signal) => {
+      const result = await this.bridgeCallback(host, 'askUser', { input: jsonSafe(input) }, signal);
       return (result ?? null) as Record<string, string | string[]> | null;
     });
 
@@ -947,18 +947,28 @@ export class PocketCodexServer {
     });
   }
 
-  private bridgeCallback(host: RuntimeHost, kind: 'approval' | 'askUser' | 'exitPlanMode' | 'mobileVault', payload: unknown): Promise<unknown> {
+  private bridgeCallback(host: RuntimeHost, kind: 'approval' | 'askUser' | 'exitPlanMode' | 'mobileVault', payload: unknown, signal?: AbortSignal): Promise<unknown> {
     const socket = host.ownerSocket;
     if (!socket || socket.readyState !== socket.OPEN) {
       return Promise.resolve(null);
     }
+    if (signal?.aborted) return Promise.resolve(null);
     const cbId = this.nextCallbackId++;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.pendingCallbacks.delete(cbId);
-        resolve(null);
-      }, CALLBACK_TIMEOUT_MS);
-      this.pendingCallbacks.set(cbId, { socket, resolve, timer });
+      const finish = (value: unknown) => {
+        signal?.removeEventListener('abort', dismiss);
+        resolve(value);
+      };
+      const dismiss = () => {
+        if (!this.pendingCallbacks.delete(cbId)) return;
+        clearTimeout(timer);
+        finish(null);
+        if (kind === 'askUser') this.sendEvent(host, 'questionClosed', cbId);
+      };
+      const timer = setTimeout(dismiss, CALLBACK_TIMEOUT_MS);
+      this.pendingCallbacks.set(cbId, { socket, resolve: finish, timer });
+      signal?.addEventListener('abort', dismiss, { once: true });
+      if (kind === 'askUser') payload = { ...payload as object, questionId: cbId };
       this.send(socket, { t: 'cb', cbId, runtimeId: host.runtimeId, kind, payload });
     });
   }
@@ -980,7 +990,7 @@ export class PocketCodexServer {
     }
   }
 
-  private sendEvent(host: RuntimeHost, kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged', payload: unknown): void {
+  private sendEvent(host: RuntimeHost, kind: 'ready' | 'permissionModeSync' | 'autoTurn' | 'disposed' | 'reviewsChanged' | 'questionClosed', payload: unknown): void {
     const socket = host.ownerSocket;
     if (socket && socket.readyState === socket.OPEN) {
       this.send(socket, { t: 'ev', runtimeId: host.runtimeId, kind, payload });

@@ -213,6 +213,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   private turnId?: string;
 
   private activeQueue: AsyncEventQueue | null = null;
+  private question?: { id?: number; controller: AbortController };
   private queryActive = false;
 
   private conversationState: ChatRuntimeConversationState | null = null;
@@ -243,6 +244,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     this.capabilities = options.capabilities;
     this.onDisposed = options.onDisposed ?? null;
     this.stopWatching = this.client.onConnectionChange?.(state => {
+      if (state === 'disconnected' || state === 'offline') this.question?.controller.abort();
       if (state === 'offline') {
         this.activeQueue?.push({k:'err',error:'Mac connection unavailable. The turn may still be running. Check history and reviews before sending again.'});
         this.activeQueue?.close();
@@ -407,6 +409,7 @@ export class RemoteChatRuntime implements ChatRuntime {
     } catch (e) {
       yield { type: 'error', content: e instanceof Error ? e.message : String(e) };
     } finally {
+      this.question?.controller.abort();
       this.mobileVault?.cancel();
       if (this.app && typeof window !== 'undefined') window.dispatchEvent(new Event('glovebox-reviews'));
       if (this.isBackgroundTurn() && this.runtimeId === runtimeId) {
@@ -429,6 +432,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   cancel(): void {
+    this.question?.controller.abort();
     this.canceledGeneration++;
     this.mobileVault?.cancel();
     if (this.runtimeId) {
@@ -481,6 +485,7 @@ export class RemoteChatRuntime implements ChatRuntime {
   }
 
   private releaseRuntime(notify = true) {
+    this.question?.controller.abort();
     const background = (this.grant?.background || this.grant?.turnMinutes) ? this.grant : undefined;
     if (this.grant) this.updateGrant();
     const runtimeId = this.runtimeId;
@@ -703,6 +708,9 @@ export class RemoteChatRuntime implements ChatRuntime {
 
   private handleRuntimeEvent(kind: string, payload: unknown): void {
     switch (kind) {
+      case 'questionClosed':
+        if (this.question && this.question.id === payload) this.question.controller.abort();
+        break;
       case 'reviewsChanged':
         if (this.app && typeof window!=='undefined') window.dispatchEvent(new Event('glovebox-reviews'));
         break;
@@ -743,9 +751,16 @@ export class RemoteChatRuntime implements ChatRuntime {
         );
       }
       case 'askUser': {
-        const p = payload as { input: Record<string, unknown> };
-        if (!this.askUserQuestionCallback) return null;
-        return this.askUserQuestionCallback(p.input ?? {});
+        const p = payload as { input: Record<string, unknown>; questionId?: number };
+        if (this.disposed || !this.askUserQuestionCallback) return null;
+        this.question?.controller.abort();
+        const question = { id: p.questionId, controller: new AbortController() };
+        this.question = question;
+        try {
+          return await this.askUserQuestionCallback(p.input ?? {}, question.controller.signal);
+        } finally {
+          if (this.question === question) this.question = undefined;
+        }
       }
       case 'exitPlanMode': {
         const p = payload as { args: unknown[] };
