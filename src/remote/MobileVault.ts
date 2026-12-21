@@ -17,7 +17,7 @@ type Snapshot = { file: TFile; path: string; revision: string } & ({ text: strin
 type Review = {
   permission: VaultPermission;
   replacement?: string;
-  feedbackOnly?: boolean;
+  retarget?: (selection: {start:number; base:string}, draft:string) => void;
   inline?: InlineReview;
   operation?: 'move' | 'trash' | 'mkdir';
   target: string;
@@ -102,18 +102,31 @@ export class MobileVault {
           if (automatic) return {ok:false,status:'conflict'};
           const located=passage.kind==='section';
           const draft=payload.after;
-          const reason=located ? 'Section changed · Current section compared with draft. Request changes to merge.'
-            : 'Passage missing or repeated · Showing original and draft. Choose the location in your feedback.';
+          const original = payload.before;
+          const reason = draft && text.includes(draft) ? 'Draft text already appears in this note. Check it before discarding this draft.'
+            : located ? 'Section changed since the draft.'
+            : !original || !text.includes(original) ? 'Original passage no longer found.'
+            : text.indexOf(original) !== text.lastIndexOf(original) ? 'Original passage occurs more than once.'
+            : 'The surrounding line changed.';
           this.revise=revise;
           this.reviewingPending=true;
+          const generation = this.generation;
+          let selected: {start:number; base:string; draft:string} | undefined;
           try {
-            return await this.review({
-              permission,feedbackOnly:true,target:path,generation:this.generation,next:'Read the current source before revising.',
+            const result = await this.review({
+              permission, target:path, generation, next:'Read the current source before revising.',
               inline:new InlineReview(this.app,path,text,passage.start,passage.base,draft,this.view(file),id,!located),
-              render:content=>renderReviewFields(content,path,passage.base,draft,reason),
-              apply:async()=>{ throw new Error('This comparison requires a new proposal.'); },
+              render:content=>renderReviewFields(content,path,passage.base,draft,
+                reason + ' Select the text to replace in the note, then tap Use selection to preview.'),
+              retarget:(range, value)=>{ selected = {...range, draft:value}; },
+              apply:async()=>{ throw new Error('Choose a passage first.'); },
             }) as {ok:boolean;status?:string;error?:string};
-          } finally { this.reviewingPending=false; this.revise=undefined; this.pendingId=undefined; }
+            if (!selected || result.status !== 'retarget') return result;
+            if (generation !== this.generation || this.snapshot !== snapshot) return {ok:false,status:'changed'};
+            this.reviewReason = 'Selected text · Check the highlighted location before accepting.';
+            return await this.execute({action, path, revision:snapshot.revision, before:selected.base, after:selected.draft},
+              permission, selected.start) as {ok:boolean;status?:string;error?:string};
+          } finally { this.reviewReason=''; this.reviewingPending=false; this.revise=undefined; this.pendingId=undefined; }
         }
         this.reviewReason='Note updated · This passage still matches. Review against the current note.';
       }
@@ -137,10 +150,10 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, feedbackOnly }: Review): Promise<unknown> {
+  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, retarget }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     if (permission() === 'read') return {ok:false,status:'read_only',error:'This chat has read-only Vault access.'};
-    if (!feedbackOnly && !this.reviewingPending && permission() === 'full') {
+    if (!retarget && !this.reviewingPending && permission() === 'full') {
       let attempted = false;
       try {
         await apply(replacement ?? '', () => {
@@ -237,7 +250,18 @@ export class MobileVault {
           feedback = comment.value.trim();
           modal.close();
         };
-        if (feedbackOnly) return;
+        if (retarget) {
+          actions.createEl('button', {text:'Use selection', cls:'mod-cta'}).onclick = () => {
+            if (applying || finished || generation !== this.generation) return;
+            if (comment.value.trim()) { new Notice('Submit or clear your feedback first.'); return; }
+            const range = inline?.selectedPassage();
+            if (!range) { new Notice('Select one passage in the unchanged note and try again.'); return; }
+            retarget(range, input?.value ?? '');
+            finish('retarget');
+            modal.close();
+          };
+          return;
+        }
         actions.createEl('button', { text: accept, cls: operation === 'trash' ? 'mod-warning' : 'mod-cta' }).onclick = async () => {
           if (applying || finished || generation !== this.generation) return;
           applying = true;
@@ -459,6 +483,10 @@ export class MobileVault {
   }
 
   async call(raw: unknown, permission:VaultPermission = ()=>'write'): Promise<unknown> {
+    return this.execute(raw, permission);
+  }
+
+  private async execute(raw: unknown, permission: VaultPermission, selectedStart?: number): Promise<unknown> {
     try {
       const generation = this.generation;
       const { action, path, revision, before, after, query } = raw as Record<string, unknown>;
@@ -536,7 +564,10 @@ export class MobileVault {
           typeof before !== 'string' || typeof after !== 'string' || after.length > 60000) {
         throw new Error('Read this note first and supply the returned revision and replacement.');
       }
-      const offset = uniqueRange(snapshot.text, before);
+      const offset = selectedStart ?? uniqueRange(snapshot.text, before);
+      if (selectedStart !== undefined && (!before.trim() || offset < 0 || !snapshot.text.startsWith(before, offset))) {
+        throw new Error('Note changed. Select the passage again.');
+      }
       const editorText = (value: string) => value.replace(/\r\n/g, '\n');
       if (view ? view.editor.getValue() !== editorText(snapshot.text) : await vault.read(file) !== snapshot.text) {
         throw new Error('Note changed. Read it again.');

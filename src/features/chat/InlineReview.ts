@@ -116,6 +116,19 @@ function reviewSizer(root:HTMLElement, available:()=>number) {
   return fit;
 }
 
+export function selectedRange(text: string, live: string, ranges: readonly {from:number; to:number}[]) {
+  if (ranges.length !== 1 || live !== text.replace(/\r\n/g, '\n')) return;
+  const {from, to} = ranges[0];
+  if (from < 0 || to > live.length || !live.slice(from, to).trim()) return;
+  const offset = (pos: number) => {
+    let raw = pos;
+    for (let i = 0; i < raw; i++) if (text[i] === '\r' && text[i+1] === '\n') raw++;
+    return raw;
+  };
+  const start = offset(from);
+  return { start, base: text.slice(start, offset(to)) };
+}
+
 const owners = new WeakMap<EditorView, InlineReview>();
 
 export class InlineReview {
@@ -130,6 +143,12 @@ export class InlineReview {
   constructor(private app: App, private path: string, private text: string,
     private start: number, private before: string, private after: string,
     private origin?: MarkdownView, private pendingId?: string, private unlocated = false) {}
+
+  selectedPassage() {
+    const cm = this.cm;
+    if (!cm?.dom.isConnected || owners.get(cm) !== this) return;
+    return selectedRange(this.text, cm.state.doc.toString(), cm.state.selection.ranges);
+  }
 
   onOpen(): void {}
   onClose(): void {}

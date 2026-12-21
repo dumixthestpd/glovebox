@@ -1,6 +1,6 @@
 import type { WorkspaceLeaf } from 'obsidian';
 
-import { changedOffset, reviewHeight, reviewLeaf, shouldDockReview } from '@/features/chat/InlineReview';
+import { changedOffset, reviewHeight, reviewLeaf, selectedRange, shouldDockReview } from '@/features/chat/InlineReview';
 
 describe('inline review anchor', () => {
   it('skips unchanged lines in a whole-note replacement', () => {
@@ -45,4 +45,12 @@ it('sizes the panel to its content and constrains manual height to the visible v
   expect(reviewHeight(800,1800,135,215)).toBe(215);
   expect(reviewHeight(300,1800,145,680)).toBe(300);
   expect(reviewHeight(800,1800,145,10)).toBe(145);
+});
+
+it('maps a single live editor selection back to the exact saved passage', () => {
+  const text = '📎\r\nblue\r\nblue';
+  expect(selectedRange(text, '📎\nblue\nblue', [{from:8,to:12}])).toEqual({start:10,base:'blue'});
+  expect(selectedRange(text, 'changed', [{from:1,to:3}])).toBeUndefined();
+  expect(selectedRange(text, '📎\nblue\nblue', [{from:3,to:3}])).toBeUndefined();
+  expect(selectedRange(text, '📎\nblue\nblue', [{from:3,to:7},{from:8,to:12}])).toBeUndefined();
 });

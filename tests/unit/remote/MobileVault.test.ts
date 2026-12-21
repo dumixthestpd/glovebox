@@ -586,3 +586,41 @@ describe('initialize empty Vault notes',()=>{
     expect(process).not.toHaveBeenCalled();
   });
 });
+
+it.each(['accept', 'stale', 'revoked'])('reviews a selected repeated passage before saving: %s', async decision => {
+  const { Modal } = await import('obsidian');
+  const file = {path:'Note.md'};
+  let disk = 'blue\nblue';
+  let write = true;
+  const process = jest.fn(async (_, change) => { disk = change(disk); });
+  const device = new MobileVault({workspace:{getLeavesOfType:()=>[],getActiveFile:()=>file},
+    vault:{getFileByPath:()=>file,read:async()=>disk,process}} as unknown as App);
+  let opened = 0;
+  const previews: [boolean,string][] = [];
+  const open = jest.spyOn(Modal.prototype,'open').mockImplementation(function(this:InstanceType<typeof Modal>){
+    const buttons:Record<string,{onclick?:()=>void}>={};
+    const fields:{value:string}[]=[];
+    Object.assign(this,{setTitle:jest.fn(),close:()=>this.onClose(),selectedPassage:()=>({start:5,base:'blue'}),contentEl:{
+      addClass:jest.fn(),createEl:(tag:string)=>{const el={value:''};if(tag==='textarea') fields.push(el);return el;},
+      createDiv:()=>({createSpan:jest.fn(),querySelectorAll:()=>[],createEl:(_:string,args:{text:string})=>(buttons[args.text]={})}),
+    }});
+    this.onOpen();
+    expect(process).not.toHaveBeenCalled();
+    previews.push([!!buttons.Accept, fields[0].value]);
+    if (++opened === 1) {
+      fields[0].value = 'edited green';
+      buttons['Use selection'].onclick!();
+    } else {
+      if (decision === 'stale') disk = 'user edits';
+      if (decision === 'revoked') write = false;
+      buttons.Accept.onclick!();
+    }
+  });
+  try {
+    const result = await device.reviewPending({payload:{action:'replace',path:file.path,before:'blue',after:'green'},
+      digest:'changed',uncertain:false},'review',()=>write?'write':'read');
+    expect(previews).toEqual([[false,'green'],[true,'edited green']]);
+    expect(result.status).toBe(decision==='accept'?'applied':decision==='stale'?'changed':'read_only');
+    expect(disk).toBe(decision==='accept'?'blue\nedited green':decision==='stale'?'user edits':'blue\nblue');
+  } finally {open.mockRestore();}
+});
