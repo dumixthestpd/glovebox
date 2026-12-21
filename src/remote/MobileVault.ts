@@ -10,6 +10,7 @@ import { DeviceRead, parseRead } from './DeviceRead';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
 import { reviewPassage } from './ReviewQueue';
+import { showTextChanges } from './TextFileReview';
 import type { VaultPermission } from './VaultAccess';
 
 type Snapshot = { file: TFile; path: string; revision: string } & ({ text: string } | { bytes: Uint8Array });
@@ -18,6 +19,7 @@ type Review = {
   permission: VaultPermission;
   replacement?: string;
   resolving?: boolean;
+  fileChanges?: boolean;
   retarget?: (selection: {start:number; base:string}, draft:string) => void;
   inline?: InlineReview;
   operation?: 'move' | 'trash' | 'mkdir';
@@ -66,6 +68,7 @@ export class MobileVault {
 
   private pendingId?: string;
 
+  private changedTextFile = false;
   private revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean;
 
   // One explicit list action. This does not change the agent's Vault permission.
@@ -74,7 +77,7 @@ export class MobileVault {
         !['replace','edit_file','mkdir'].includes(String(item.payload.action))) return {ok:false,status:'blocked'};
     try {
       return await this.reviewPending(item,undefined,()=>allowed()?'full':'read',undefined,true);
-    } catch { return {ok:false,status:'conflict'}; }
+    } catch (e) { return {ok:false,status:'unavailable',error:e instanceof Error ? e.message : 'File unavailable.'}; }
   }
 
   async applyDeferred(item:PendingItem, current:()=>string|undefined) {
@@ -82,7 +85,7 @@ export class MobileVault {
     if (!grant || grant!==current() || item.uncertain) return {ok:false,status:'blocked'};
     try {
       return await this.reviewPending(item,undefined,()=>grant===current()?'full':'read',undefined,true);
-    } catch { return {ok:false,status:'conflict'}; }
+    } catch (e) { return {ok:false,status:'unavailable',error:e instanceof Error ? e.message : 'File unavailable.'}; }
   }
 
   async reviewPending(item: PendingItem, id?:string, permission:VaultPermission=()=> 'write',
@@ -95,21 +98,32 @@ export class MobileVault {
       throw new Error('Previous delivery unconfirmed. Check your attachment folder before requesting another copy.');
     }
     let revision: string | undefined;
+    this.changedTextFile=false;
     if (!['deliver','mkdir'].includes(action)) {
       const read = await this.call({action:'read',path:payload.path}) as {ok:boolean};
       const snapshot = this.snapshot;
-      if (!read.ok || !snapshot || !digest || !crypto.subtle) throw new Error('Cannot verify the original file.');
+      if (!read.ok || !snapshot || !digest || !crypto.subtle) throw new Error(('error' in read && typeof read.error==='string' && read.error) || 'Cannot verify the original file.');
+      const wholeText=action==='edit_file' && /\.txt$/i.test(snapshot.path);
       const data = 'bytes' in snapshot ? snapshot.bytes : new TextEncoder().encode(snapshot.text);
       const hash = await crypto.subtle.digest('SHA-256', Uint8Array.from(data));
-      if (Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest) {
-        if ((!id && !automatic) || uncertain || action!=='replace' || !('text' in snapshot) || !/\.md$/i.test(snapshot.path) ||
+      const mismatch=Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('') !== digest;
+      if (wholeText && typeof payload.base64==='string') {
+        if (this.view(snapshot.file)) throw new Error('Close the open text editor before replacing this file.');
+        if (('base64' in read ? read.base64 : encode(data))===payload.base64) return {ok:true,status:'already_saved'};
+        if (mismatch && automatic) return {ok:false,status:'source_changed',error:'Text changed on this device. Compare the versions.'};
+        this.changedTextFile=mismatch;
+        this.snapshot={file:snapshot.file,path:snapshot.path,revision:snapshot.revision,bytes:data};
+      } else if (mismatch) {
+        if ((!id && !automatic) || uncertain || action!=='replace' || !('text' in snapshot) || !/\.(md|txt)$/i.test(snapshot.path) ||
             typeof payload.before!=='string' || typeof payload.after!=='string') {
+          if (automatic) return {ok:false,status:'conflict'};
           throw new Error('The file changed since the proposal. Keep both versions and request a fresh edit.');
         }
         const {text,path,file}=snapshot;
         const passage=reviewPassage(text,payload.before);
         if (passage.kind!=='exact') {
           if (automatic) return {ok:false,status:'conflict'};
+          if (/\.txt$/i.test(path)) throw new Error('The original passage is missing or repeated. Request a fresh edit.');
           const located=passage.kind==='section';
           const draft=payload.after;
           const original = payload.before;
@@ -146,7 +160,7 @@ export class MobileVault {
     this.reviewingPending = !automatic;
     try {
       return await this.call({...payload, revision, canDefer:false},permission) as {ok:boolean; status?:string; error?:string};
-    } finally { this.reviewReason=''; this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
+    } finally { this.changedTextFile=false; this.reviewReason=''; this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
   }
 
   constructor(private app: App, private beforeAutomaticWrite?: (path:string)=>void) {}
@@ -160,7 +174,7 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, retarget, resolving }: Review): Promise<unknown> {
+  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, retarget, resolving, fileChanges }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     if (permission() === 'read') return {ok:false,status:'read_only',error:'This chat has read-only Vault access.'};
     if (!retarget && !this.reviewingPending && permission() === 'full') {
@@ -217,8 +231,8 @@ export class MobileVault {
         finish(feedback ? 'revise' : deferred ? 'defer' : 'rejected');
       };
       modal.onOpen = () => {
-        const accept = resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
-        modal.setTitle(resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
+        const accept = fileChanges ? 'Save selected changes' : resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        modal.setTitle(fileChanges ? 'Compare text versions' : resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
         const request = actions.createEl('button', { text: 'Request changes' });
@@ -348,13 +362,20 @@ export class MobileVault {
     if (prior && this.snapshot !== prior) throw new Error('Read the file again.');
     if (prior) this.snapshot = undefined;
     const previews: Array<() => void> = [];
+    const textReview=!!previous && /\.txt$/i.test(target);
+    let merged:(()=>string)|undefined;
     try {
       return await this.review({
-        permission, target, generation,
+        permission, target, generation, fileChanges:textReview,
         next: prior ? 'Read again with mobile_read, revise the export and call mobile_edit_file.' : 'Revise the export and call mobile_deliver again.',
         render: content => {
           content.createEl('p', { text: (prior ? 'Replace · ' : 'Create · ') + target });
           content.addClass?.('pocket-codex-file-review');
+          if (previous && textReview) {
+            const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+            merged=showTextChanges(content,decoder.decode(previous),decoder.decode(bytes),this.changedTextFile);
+            return renderReviewActions(content);
+          }
           const show = (label: string, data: Uint8Array, summary: string) => {
             content.createEl('small', { text: label + ' · ' + summary });
             const ext = extension(target);
@@ -380,12 +401,15 @@ export class MobileVault {
             await writeAttachment(vault, target, bytes);
             return;
           }
+          const output=merged ? new TextEncoder().encode(merged()) : bytes;
+          checkDelivery(filename,output);
           const current = await vault.readBinary(prior.file);
           if (generation !== this.generation || prior.file.path !== target || vault.getFileByPath(target) !== prior.file ||
               !sameBytes(current, previous) || this.view(prior.file)) throw new Error('File changed.');
+          if (sameBytes(current,output)) return;
           started();
-          await vault.modifyBinary(prior.file, Uint8Array.from(bytes).buffer);
-          if (!sameBytes(await vault.readBinary(prior.file), bytes) || vault.getFileByPath(target) !== prior.file) {
+          await vault.modifyBinary(prior.file, Uint8Array.from(output).buffer);
+          if (!sameBytes(await vault.readBinary(prior.file), output) || vault.getFileByPath(target) !== prior.file) {
             throw new Error('Save uncertain.');
           }
         },

@@ -192,12 +192,13 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         if (active()!==token || data.vaultGrant!==token || !eligible(item)) break;
         const stillEligible=()=>queued.some(current=>current.id===item.id && eligible(current));
         const result=await new MobileVault(app,markSaving(item.id)).applyDeferred(data,()=>stillEligible()?active():undefined);
-        if (result.status==='applied') {
+        if (result.status==='applied' || result.status==='already_saved') {
           app.saveLocalStorage(receipt,true);
           await remove(item.id,true);
           app.saveLocalStorage(receipt,null);
         } else if (result.status==='save_unconfirmed' || (stillEligible() && active()===token)) {
-          app.saveLocalStorage('glovebox.conflict.'+item.id,result.status==='save_unconfirmed'?'Check previous save':'Conflict');
+          app.saveLocalStorage('glovebox.conflict.'+item.id,result.status==='save_unconfirmed'?'Check previous save':
+            result.status==='source_changed'?'Compare versions':result.status==='conflict'?'Conflict':result.error || 'Could not save');
           new Notice('Check Vault reviews · '+item.path);
           changed();
         } else break;
@@ -240,7 +241,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       new Notice('Feedback saved · track it in Awaiting revision.');
       return true;
     }
-    if (result.status === 'applied' || result.status === 'exists') {
+    if (result.status === 'applied' || result.status === 'exists' || result.status==='already_saved') {
       if (item.revisionGroup) kinds.delete(item.revisionGroup);
       app.saveLocalStorage(receipt, true);
       progress(task,'Saved locally · updating the Mac queue…');
@@ -293,6 +294,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     const targets = new Map<string,string>();
     const canAccept = (item:PendingSummary) => !eligible(item) && !awaitingRevision(item) &&
       !app.loadLocalStorage('glovebox.saved.'+item.id) &&
+      conflict(item.id)!=='Compare versions' &&
       directReview(item,item.revisionGroup ? kinds.get(item.revisionGroup) : undefined,conflict(item.id));
     const acceptGroup = (items:PendingSummary[]) => void exclusive(async task=>{
       const openNow = ()=>gate.owns(task) && !disposed && !doc.hidden && root.isConnected &&
@@ -323,7 +325,19 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
             result = await acceptDelivery(app,item.path,path,data,allowed,
               ()=>markSaving(item.id)(path));
           } else {
-            result = (await new MobileVault(app,markSaving(item.id)).acceptPending(data,allowed)).status;
+            const outcome=await new MobileVault(app,markSaving(item.id)).acceptPending(data,allowed);
+            result=outcome.status;
+            if (result==='source_changed') {
+              const openComparison=items.length===1 && allowed();
+              app.saveLocalStorage('glovebox.conflict.'+item.id,'Compare versions');
+              if (openComparison) {
+                const chatId=chat?.id();
+                modal.close();
+                await reviewOne(task,item,data,chatId);
+                return;
+              }
+            }
+            if (!outcome.ok && 'error' in outcome && outcome.error && result!=='save_unconfirmed') throw new Error(outcome.error);
           }
           if (result!=='applied' && result!=='already_saved') {
             if (result==='save_unconfirmed') app.saveLocalStorage('glovebox.conflict.'+item.id,'Check previous save');
@@ -450,6 +464,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         const kind = item.action === 'replace' && !alreadySaved && !revised && !item.uncertain
           ? (item.revisionGroup && kinds.get(item.revisionGroup)) || 'Needs checking' : undefined;
         const outdated = kind === 'Conflict';
+        const compare=item.action==='edit_file' && /\.txt$/i.test(item.path) && conflict(item.id)==='Compare versions';
         if (kind) name.createEl('b',{text:kind,cls:outdated?'pocket-codex-conflict-label':'pocket-codex-edit-label'});
         const prior=earlier.includes(item);
         if (prior) line.addClass('glovebox-earlier');
@@ -461,7 +476,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           item.revisionGroup && earlier.some(old=>old.revisionGroup===item.revisionGroup) ? 'Latest version' : 'Awaiting approval');
         const title=name.createEl('strong',{text:item.heading ?? item.path.split('/').pop()});
         title.title=item.path;
-        const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':item.action;
+        const action=item.action==='mkdir'?'Create folder':item.action==='deliver'?'Add file':item.action==='replace'?'Edit':item.action==='edit_file'?'Update file':item.action;
         name.createEl('small',{text:[state,action,new Date(item.created).toLocaleString()].filter(Boolean).join(' · ')});
         if (item.path.includes('/')) name.createEl('small',{text:item.heading ? item.path : item.path.slice(0,item.path.lastIndexOf('/'))});
         const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});
@@ -484,7 +499,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           }
           continue;
         }
-        if (!prior && canAccept(item) && mode()!=='read') {
+        if (!prior && !compare && canAccept(item) && mode()!=='read') {
           const accept = buttons.createEl('button',{text:'Accept',cls:'mod-cta'});
           accept.onclick = ()=>acceptGroup([item]);
           if (item.action==='deliver') {
@@ -503,7 +518,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
             }).catch(()=>{destination.textContent='Check destination · '+item.path;});
           }
         }
-        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Resolve conflict':'Review'}).onclick = () => void exclusive(async task => {
+        if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:compare?'Compare versions':outdated?'Resolve conflict':'Review'}).onclick = () => void exclusive(async task => {
           const chatId=chat?.id();
           const pass=reviewPass(current.map(entry=>entry.id),item.id);
           let first=true;

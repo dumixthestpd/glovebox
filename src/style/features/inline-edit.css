@@ -629,3 +629,28 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
 .pocket-codex-versions section:last-child mark {
   background: rgba(var(--color-green-rgb), 0.32);
 }
+
+.glovebox-change-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 8px;
+}
+.glovebox-change-body {
+  overflow: auto;
+  max-height: min(42vh, 32rem);
+  overscroll-behavior: contain;
+  margin-top: 8px;
+}
+.glovebox-change-body > div { padding: 8px 12px; }
+.glovebox-change-old { background: rgba(var(--color-red-rgb, 235, 86, 86), 0.12); border-left: 3px solid var(--text-error, #ed6767); }
+.glovebox-change-new { background: rgba(var(--color-green-rgb), 0.12); border-left: 3px solid var(--color-green, #4daf7c); }
+.pocket-codex-file-review .glovebox-change-body pre {
+  max-height: none;
+  background: transparent;
+  padding: 0;
+  margin-block: 6px;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
