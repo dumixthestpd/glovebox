@@ -407,29 +407,30 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           }
           continue;
         }
-        if (item.action==='deliver' && !alreadySaved && !item.uncertain && !eligible(item) &&
-            !conflict(item.id) && !revised && mode()!=='read') {
+        const fixedPath = item.path.includes('/');
+        const needsCheck = item.uncertain || !!conflict(item.id);
+        if (item.action==='deliver' && !alreadySaved && !eligible(item) && !revised && mode()!=='read' &&
+            (!needsCheck || fixedPath)) {
           const accept = buttons.createEl('button',{text:'Accept',cls:'mod-cta'});
           accept.disabled = true;
           accept.dataset.checking = 'true';
           const destination = name.createEl('small',{text:'Checking destination…'});
           void deliveryTarget(app,item.path).then(target=>{
             if (!accept.isConnected) return;
-            destination.textContent = 'Save to ' + target;
-            if (app.vault.getAbstractFileByPath(target)) {
-              destination.textContent = 'Already exists · ' + target;
-              return;
-            }
+            const exists = !!app.vault.getAbstractFileByPath(target);
+            destination.textContent = (exists ? 'Verify existing copy · ' : 'Save to ') + target;
+            if (exists && !fixedPath) return;
+            accept.title = exists ? 'Accept only if the files match exactly' : 'Save without preview';
             delete accept.dataset.checking;
             accept.disabled = !!gate.current;
             accept.onclick = () => void exclusive(async task=>{
               const allowed = () => gate.owns(task) && !disposed && !doc.hidden && root.isConnected &&
-                mode()!=='read' && app.vault.getName()===vaultName && !conflict(item.id) &&
+                mode()!=='read' && app.vault.getName()===vaultName && (fixedPath || !conflict(item.id)) &&
                 !app.loadLocalStorage('glovebox.saved.'+item.id) && queued.some(row=>row.id===item.id &&
-                  row.action==='deliver' && row.path===item.path && !row.uncertain && !awaitingRevision(row));
-              progress(task,'Saving '+target);
+                  row.action==='deliver' && row.path===item.path && (!row.uncertain || fixedPath) && !awaitingRevision(row));
+              progress(task,'Checking '+target);
               accept.disabled = true;
-              accept.textContent = 'Saving…';
+              accept.textContent = 'Checking…';
               try {
                 const result = await acceptDelivery(app,item.path,target,await get(item.id),allowed,
                   ()=>app.saveLocalStorage('glovebox.conflict.'+item.id,'Check previous save · '+target));
@@ -444,7 +445,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
                 changed();
                 await remove(item.id,true);
                 app.saveLocalStorage(receipt,null);
-                new Notice('Saved on this device · '+target);
+                new Notice((result==='already_saved'?'Identical copy verified · ':'Saved on this device · ')+target);
               } finally {
                 if (accept.isConnected) { accept.disabled=false; accept.textContent='Accept'; }
               }

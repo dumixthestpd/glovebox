@@ -20,7 +20,32 @@ it.each(['pdf','default','exists','changed','read','wrong file','edit','uncertai
     const result = acceptDelivery(app,name,scenario==='changed'?'Other.pdf':target,
       {payload,uncertain:scenario==='uncertain'},()=>scenario!=='read');
     const outcome = await result.catch(()=> 'blocked');
-    const saved = ['pdf','default','unconfirmed'].includes(scenario);
+    const saved = ['pdf','default','uncertain','unconfirmed'].includes(scenario);
     expect(outcome).toBe(!saved?'blocked':scenario==='unconfirmed'?'save_unconfirmed':'applied');
     expect(createBinary.mock.calls).toEqual(saved?[[path,bytes.buffer]]:[]);
+  });
+
+it.each(['identical','different','replaced','revoked','unknown folder','directory'])(
+  'checks an unconfirmed PDF before resolving the queue: %s',async scenario=>{
+    const path = 'Notes/Guide.pdf';
+    const bytes = new TextEncoder().encode('%PDF-guide');
+    const file = {path,stat:{size:bytes.length,mtime:42}};
+    let allowed = true;
+    let current = file;
+    const createBinary = jest.fn();
+    const readBinary = jest.fn(async()=>{
+      if (scenario==='revoked') allowed = false;
+      if (scenario==='replaced') current = {...file};
+      return scenario==='different' ? new TextEncoder().encode('%PDF-other').buffer : bytes.buffer;
+    });
+    const app = {vault:{createBinary,readBinary,getFolderByPath:()=>({}),
+      getFileByPath:()=>scenario==='directory'?null:current,getAbstractFileByPath:()=>current},
+      workspace:{getActiveFile:()=>null},fileManager:{getAvailablePathForAttachment:async()=>path},
+    } as unknown as App;
+    const payload = {action:'deliver',filename:'Guide.pdf',folder:scenario==='unknown folder'?undefined:'Notes',base64:btoa('%PDF-guide')};
+    const outcome = await acceptDelivery(app,payload.folder?path:payload.filename,path,
+      {payload,uncertain:true},()=>allowed).catch(()=> 'blocked');
+    expect(outcome).toBe(scenario==='identical'?'already_saved':'blocked');
+    expect(createBinary).not.toHaveBeenCalled();
+    expect(readBinary).toHaveBeenCalledTimes(['unknown folder','directory'].includes(scenario)?0:1);
   });

@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 
-import { checkDelivery, extension, maxDelivery, simpleFilename, visible, writeAttachment } from './attachment';
+import { checkDelivery, extension, maxDelivery, sameBytes, simpleFilename, visible, writeAttachment } from './attachment';
 import type { PendingItem } from './pendingTypes';
 
 export async function deliveryTarget(app:App, path:string) {
@@ -16,7 +16,7 @@ export async function deliveryTarget(app:App, path:string) {
 
 export async function acceptDelivery(app:App, path:string, target:string, item:PendingItem, allowed:()=>boolean, beforeWrite?:()=>void) {
   const {action,filename,folder,base64} = item.payload;
-  if (item.uncertain || item.feedback || action!=='deliver' || !simpleFilename(filename) ||
+  if ((item.uncertain && !folder) || item.feedback || action!=='deliver' || !simpleFilename(filename) ||
       (folder!==undefined && (typeof folder!=='string' || !visible(folder))) ||
       (folder ? folder+'/'+filename : filename)!==path ||
       typeof base64!=='string' || base64.length > Math.ceil(maxDelivery / 3)*4) {
@@ -24,8 +24,22 @@ export async function acceptDelivery(app:App, path:string, target:string, item:P
   }
   const bytes = Uint8Array.from(atob(base64), c=>c.charCodeAt(0));
   checkDelivery(filename,bytes);
-  if (!allowed() || await deliveryTarget(app,path)!==target || app.vault.getAbstractFileByPath(target) || !allowed()) {
+  if (!allowed() || await deliveryTarget(app,path)!==target || !allowed()) {
     throw new Error('Access or destination changed. Check the file in Vault reviews.');
+  }
+  const existing = app.vault.getAbstractFileByPath(target);
+  if (existing) {
+    const file = folder && app.vault.getFileByPath(target);
+    if (!file || file !== existing || file.stat.size !== bytes.length) {
+      throw new Error('Destination already occupied. Nothing was overwritten.');
+    }
+    const modified = file.stat.mtime;
+    const saved = await app.vault.readBinary(file);
+    if (!allowed() || file.path !== target || app.vault.getFileByPath(target) !== file ||
+        file.stat.mtime !== modified || !sameBytes(saved,bytes)) {
+      throw new Error('Cannot confirm an identical copy. Nothing was overwritten.');
+    }
+    return 'already_saved';
   }
   beforeWrite?.();
   try {
