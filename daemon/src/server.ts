@@ -27,6 +27,7 @@ import { accessSocket, startProof } from './access';
 import { prepareDelivery, stageDeviceFile } from './delivery';
 import { receiveRead } from './receiveRead';
 import { approvedFolders, checkGrants, deviceProjects, mobileScope, sessionRoot } from './mobileWorkspace';
+import { historyForDevice } from './historyWire';
 import { HostManagement } from './hostManagement';
 import { authorizeClient } from './config';
 import { continuesDeviceTurn, releaseIdleWriter } from './writer';
@@ -147,7 +148,9 @@ export class PocketCodexServer {
         log('[Glovebox] Passkeys available on private HTTPS port 18443');
       } catch { log('[Glovebox] Private HTTPS unavailable. Password authorization remains available.'); }
     }
-    const wss = new WebSocketServer({ host, port });
+    const wss = new WebSocketServer({ host, port, perMessageDeflate: {
+      serverNoContextTakeover:true, clientNoContextTakeover:true, threshold:4096,
+    } });
     this.wss = wss;
 
     wss.on('connection', (socket, request) => this.handleConnection(socket, request.socket));
@@ -294,7 +297,7 @@ export class PocketCodexServer {
       case 'rpc': {
         try {
           const result = await this.dispatchRpc(socket, msg.method, msg.params);
-          this.send(socket, { t: 'rpc.ok', id: msg.id, result: jsonSafe(result) });
+          this.send(socket, { t: 'rpc.ok', id: msg.id, result: jsonSafe(result) }, msg.method==='history.hydrate');
         } catch (err) {
           this.send(socket, {
             t: 'rpc.err',
@@ -920,7 +923,7 @@ export class PocketCodexServer {
     }
 
     return jsonSafe({
-      messages: conversation.messages,
+      messages: historyForDevice(conversation.messages),
       usage: conversation.usage,
       providerState: conversation.providerState,
     });
@@ -1079,9 +1082,9 @@ export class PocketCodexServer {
     }
   }
 
-  private send(socket: WebSocket, msg: ServerMessage): void {
+  private send(socket: WebSocket, msg: ServerMessage, compress=false): void {
     try {
-      socket.send(JSON.stringify(msg));
+      socket.send(JSON.stringify(msg), { compress });
     } catch {
       // socket raced shut; reattach replays from the buffer
     }
