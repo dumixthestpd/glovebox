@@ -38,6 +38,7 @@ import { mountWorkspaceButton } from '../../../remote/WorkspaceSettings';
 import { SlashCommandDropdown } from '../../../shared/components/SlashCommandDropdown';
 import { getEnhancedPath } from '../../../utils/env';
 import { getVaultPath } from '../../../utils/path';
+import { reviewQuote } from '../../../utils/reviewQuote';
 import type { FeatureHost } from '../../FeatureHost';
 import { BrowserSelectionController } from '../controllers/BrowserSelectionController';
 import { CanvasSelectionController } from '../controllers/CanvasSelectionController';
@@ -533,6 +534,8 @@ export function createTab(options: TabCreateOptions): TabData {
 
   let resetVault: (()=>void) | undefined;
   let currentChat = conversation?.id ?? null;
+  let feedbackDraftId = id;
+  let feedbackOwner: string | undefined;
   let cancelDictation: (() => void) | undefined;
   let stopTurn: HTMLButtonElement | undefined;
   const state = new ChatState({
@@ -542,7 +545,13 @@ export function createTab(options: TabCreateOptions): TabData {
     },
     onAttentionChanged: onAttentionChanged,
     onConversationChanged: value => {
-      if (currentChat && currentChat !== value) resetVault?.();
+      if (currentChat && currentChat !== value) {
+        resetVault?.();
+        feedbackDraftId=generateTabId();
+        feedbackOwner=undefined;
+      } else if (!currentChat && value && !state.isSwitchingConversation && state.isStreaming) {
+        feedbackOwner=value;
+      }
       currentChat = value;
       cancelDictation?.();
       onConversationIdChanged?.(value);
@@ -667,26 +676,23 @@ export function createTab(options: TabCreateOptions): TabData {
     const vaultAccess = mountVaultAccess(plugin.app,row,tab,()=>state.isStreaming || state.isCreatingConversation);
     resetVault = vaultAccess.reset;
     dom.eventCleanups.push(vaultAccess.dispose);
+    const ownsFeedback=(chat:string)=>chat===(tab.conversationId ?? feedbackDraftId) ||
+      (chat===feedbackDraftId && !!feedbackOwner && feedbackOwner===tab.conversationId);
+    const feedbackReady=()=>!!tab.controllers.inputController && contentEl.isConnected &&
+      !contentEl.classList.contains('pocket-codex-hidden') && !tab.session.activeTurn &&
+      !state.isStreaming && !state.queuedMessage && !state.isCreatingConversation && !state.isSwitchingConversation;
     dom.eventCleanups.push(mountPendingReviews(plugin.app, row,()=>vaultMode(tab), {
       grant:()=>vaultGrant(tab),
-      id:()=>tab.conversationId,
-      send:(content,revisesReviewId)=>{
-        const input = tab.controllers.inputController;
-        if (!input || !contentEl.isConnected || contentEl.classList.contains('pocket-codex-hidden') ||
-          state.isStreaming || state.isCreatingConversation || state.isSwitchingConversation) {
-          new Notice('Return to the idle chat that opened this review, then retry.');
-          return false;
+      id:()=>tab.conversationId ?? feedbackDraftId,
+      owns:ownsFeedback,
+      ready:feedbackReady,
+      send:async(content,revisesReviewId,reviewFeedback)=>{
+        const input=tab.controllers.inputController;
+        if (!input || !feedbackReady() || !ownsFeedback(reviewFeedback.chat)) {
+          throw new Error('Feedback remains on the Mac. Return to its chat.');
         }
-        void input.sendMessage({content,revisesReviewId,images:[],editorContextOverride:null,
-          browserContextOverride:null,canvasContextOverride:null}).catch(()=>{
-            plugin.app.saveLocalStorage('glovebox.revision.'+revisesReviewId,null);
-            contentEl.ownerDocument.defaultView?.dispatchEvent(new Event('glovebox-revision-state'));
-            new Notice('Could not send. The original draft is still pending.');
-          });
-        plugin.app.workspace.iterateAllLeaves(leaf=>{
-          if (leaf.view.containerEl.contains(contentEl)) void plugin.app.workspace.revealLeaf(leaf);
-        });
-        return true;
+        await input.sendMessage({content:reviewQuote(content) ?? content,images:[],
+          turnRequestOverride:{text:content,revisesReviewId,reviewFeedback}});
       },
     }));
     const access = row.createEl('button', {cls:'pocket-codex-access-toggle', text:'Unlock', attr:{type:'button'}});

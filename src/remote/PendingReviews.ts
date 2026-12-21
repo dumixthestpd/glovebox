@@ -4,8 +4,9 @@ import { liveReviews, watchReviews } from '../features/chat/LiveReviews';
 import { revisionInstructions, revisionIntro } from '../utils/reviewQuote';
 import { checkDelivery, visible, writeAttachment } from './attachment';
 import { MobileVault } from './MobileVault';
-import { deferReviewKey, type PendingItem, type PendingSummary, revisionContext } from './pendingTypes';
+import { deferReviewKey, type FeedbackInput, type PendingItem, type PendingSummary, revisionContext } from './pendingTypes';
 import { getRemoteClient } from './registration';
+import { ReviewFeedback } from './ReviewFeedback';
 import { deferredAction, ReviewGate, reviewPass, splitReviews, staleGroups } from './ReviewQueue';
 import type { VaultPermission } from './VaultAccess';
 
@@ -27,7 +28,8 @@ export function batchText(item: PendingItem, expected: string) {
 }
 
 export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermission = ()=>'write',
-  chat?: { grant?:()=>string|undefined; id:()=>string | null | undefined; send:(content:string,id:string)=>boolean }) {
+  chat?: { grant?:()=>string|undefined; id:()=>string; owns:(id:string)=>boolean; ready:()=>boolean;
+    send:(content:string,id:string,receipt:{chat:string;key:string})=>Promise<void> }) {
   const doc = row.ownerDocument;
   const client = getRemoteClient();
   const gate=gates.get(app) ?? new ReviewGate();
@@ -43,9 +45,12 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   setIcon(button,'list-checks');
   const badge=button.createSpan();
   let stale=new Set<string>();
+  const localFeedback=(id:string)=>app.loadLocalStorage('glovebox.feedback.'+id) as FeedbackInput|undefined;
+  const awaitingRevision=(item:PendingSummary)=>!!item.feedback || !!localFeedback(item.id) ||
+    app.loadLocalStorage('glovebox.revision.'+item.id)===true;
   const groups=()=>splitReviews(queued,
     new Set(liveReviews(app).flatMap(edit=>edit.pendingId?[edit.pendingId]:[])),
-    new Set(queued.filter(item=>app.loadLocalStorage('glovebox.revision.'+item.id)===true).map(item=>item.id)));
+    new Set(queued.filter(awaitingRevision).map(item=>item.id)));
   const setAwaiting=(id:string,value:boolean)=>{
     app.saveLocalStorage('glovebox.revision.'+id,value || null);
     doc.defaultView?.dispatchEvent(new Event('glovebox-revision-state'));
@@ -71,7 +76,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   const conflict=(id:string)=>app.loadLocalStorage('glovebox.conflict.'+id) as string|null;
   const pendingAction=(item:PendingSummary)=>deferredAction(item,grant(),
     app.loadLocalStorage('glovebox.saved.'+item.id)===true,!!conflict(item.id));
-  const eligible=(item:PendingSummary)=>pendingAction(item)!=='manual';
+  const eligible=(item:PendingSummary)=>!awaitingRevision(item) && pendingAction(item)!=='manual';
   const active=()=>!doc.hidden && client.getState()==='connected' ? grant() : undefined;
   count();
   const list = async () => {
@@ -86,6 +91,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         checked.size!==stale.size || [...checked].some(group=>!stale.has(group));
       stale=checked;
       queued = items;
+      feedbackQueue.update(items);
       status = '';
       if (redraw) changed();
       sync();
@@ -108,6 +114,21 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     });
   };
   const get = (id:string) => client.rpc<PendingItem>('review.get',{vaultName,id});
+  const feedbackQueue=new ReviewFeedback({
+    read:localFeedback,
+    save:(id,value)=>app.saveLocalStorage('glovebox.feedback.'+id,value ?? null),
+    online:()=>!disposed && client.getState()==='connected' && app.vault.getName()===vaultName,
+    ready:id=>!!chat && !doc.hidden && mode()==='write' && chat.owns(id) && chat.ready(),
+    upload:async(id,feedback)=>{ await client.rpc('review.feedback',{vaultName,id,feedback}); },
+    get,
+    send:async(id,{chat:target,key,context,comment})=>{
+      if (!chat || !chat.owns(target) || mode()!=='write') throw new Error('Feedback is waiting for its chat.');
+      await chat.send([revisionIntro,revisionInstructions,context,'My feedback:',comment].join('\n'),id,{chat:target,key});
+    },
+    changed:()=>doc.defaultView?.dispatchEvent(new Event('glovebox-revision-state')),
+    refresh:()=>doc.defaultView?.dispatchEvent(new Event('glovebox-reviews')),
+    error:message,
+  });
   const remove = async (id:string,applied=false) => {
     await client.rpc('review.remove',{vaultName,id,applied});
     ++request;
@@ -147,12 +168,13 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         progress(task,'Syncing · '+item.path);
         const data=await get(item.id);
         if (active()!==token || data.vaultGrant!==token || !eligible(item)) break;
-        const result=await new MobileVault(app).applyDeferred(data,active);
+        const stillEligible=()=>queued.some(current=>current.id===item.id && eligible(current));
+        const result=await new MobileVault(app).applyDeferred(data,()=>stillEligible()?active():undefined);
         if (result.status==='applied') {
           app.saveLocalStorage(receipt,true);
           await remove(item.id,true);
           app.saveLocalStorage(receipt,null);
-        } else if (result.status==='save_unconfirmed' || active()===token) {
+        } else if (result.status==='save_unconfirmed' || (stillEligible() && active()===token)) {
           app.saveLocalStorage('glovebox.conflict.'+item.id,result.status==='save_unconfirmed'?'Check previous save':'Conflict');
           new Notice('Check Vault reviews · '+item.path);
           changed();
@@ -166,37 +188,34 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     }).finally(()=>{gate.end(task);signal();changed();});
   };
   const resume=()=>{ if (waiting && !gate.current) { waiting=false; sync(); } };
+  const revisionChanged=()=>{changed();sync();};
   const modeChanged=()=>{changed();refresh();};
 
   const reviewOne = async (task:Task,item:PendingSummary,data:PendingItem,chatId?:string|null) => {
     const receipt = 'glovebox.saved.' + item.id;
     const revise:Parameters<MobileVault['reviewPending']>[3] = chat && ((feedback,draft,focus)=>{
-      if (disposed || chat.id() !== chatId || mode() !== 'write' || app.vault.getName() !== vaultName) {
+      if (disposed || !chatId || !chat.owns(chatId) || mode() !== 'write' || app.vault.getName() !== vaultName) {
         new Notice('Return to the chat that opened this review and select Vault · Write before sending.');
         return false;
       }
-      if (client.getState() !== 'connected') {
-        new Notice('Reconnect to the Mac, then send the feedback again.');
+      if (item.uncertain) { new Notice('Verify the previous save before requesting changes.'); return false; }
+      try {
+        const context=revisionContext(item.path,data,draft,focus);
+        if (context.length>64000 || feedback.length>16000) {
+          new Notice('Feedback is too long. Shorten the comment or draft before submitting.');
+          return false;
+        }
+        feedbackQueue.submit(item.id,{key:crypto.randomUUID(),chat:chat.id(),context,comment:feedback});
+        return true;
+      } catch {
+        new Notice('Could not save feedback on this device. Copy it before closing.');
         return false;
       }
-      let context: string;
-      try { context = revisionContext(item.path,data,draft,focus); }
-      catch { new Notice('Unable to decode the draft. Check the original file.'); return false; }
-      if (context.length > 64000) {
-        new Notice('The draft is too long to send. Request a smaller edit from chat.');
-        return false;
-      }
-      const sent=chat.send([
-        revisionIntro, revisionInstructions,
-        context, 'My feedback:', feedback,
-      ].join('\n'),item.id);
-      if (sent) setAwaiting(item.id,true);
-      return sent;
     });
     const result = await new MobileVault(app).reviewPending(data,item.id,mode,revise);
     if (result.status === 'discard') { progress(task,'Removing draft…'); await remove(item.id); return true; }
     if (result.status === 'revise') {
-      new Notice('Revision requested.');
+      new Notice('Feedback saved · track it in Awaiting revision.');
       return true;
     }
     if (result.status === 'applied' || result.status === 'exists') {
@@ -325,7 +344,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       for (const item of items) {
         const line = rows.createDiv({cls:'glovebox-review-entry'});
         const alreadySaved = app.loadLocalStorage('glovebox.saved.' + item.id) === true;
-        const revised = app.loadLocalStorage('glovebox.revision.' + item.id) === true;
+        const revised = awaitingRevision(item);
         if (item.batch && !revised && !alreadySaved && mode()!=='read') {
           const check = line.createEl('input',{type:'checkbox',attr:{'aria-label':'Select ' + item.path}});
           check.checked = selected.has(item.id);
@@ -340,7 +359,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         const prior=earlier.includes(item);
         if (prior) line.addClass('glovebox-earlier');
         const state=alreadySaved ? 'Saved locally' : item.uncertain ? 'Check previous save' :
-          revised ? 'Awaiting revision' : conflict(item.id) || (prior ? 'Earlier version' :
+          revised ? item.feedback?.state==='processing' ? 'Revising' : item.feedback?.state==='attention' ?
+            'Needs attention' : item.feedback ? (chat?.owns(item.feedback.chat) ? 'Queued on Mac' : 'Queued in another chat') :
+            localFeedback(item.id) ? 'Waiting to upload' : 'Awaiting revision' : conflict(item.id) || (prior ? 'Earlier version' :
           eligible(item) ? 'Waiting for device' : outdated ? 'Note updated' : item.vaultGrant ? 'Awaiting approval' :
           item.revisionGroup && earlier.some(old=>old.revisionGroup===item.revisionGroup) ? 'Latest version' : 'Awaiting approval');
         const title=name.createEl('strong',{text:item.heading ?? item.path.split('/').pop()});
@@ -350,7 +371,22 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
         if (item.path.includes('/')) name.createEl('small',{text:item.heading ? item.path : item.path.slice(0,item.path.lastIndexOf('/'))});
         const buttons = line.createSpan({cls:'pocket-codex-review-buttons'});
         if (revised) {
-          if (mode()!=='read') buttons.createEl('button',{text:'Return to pending'}).onclick=()=>setAwaiting(item.id,false);
+          const sent=item.feedback;
+          const local=localFeedback(item.id);
+          if (sent || local) name.createEl('small',{text:(sent ?? local)!.comment.slice(0,200)});
+          if (mode()==='write' && sent?.state==='queued' && chat?.owns(sent.chat) && feedbackQueue.canRetry(sent.key)) {
+            buttons.createEl('button',{text:'Retry'}).onclick=()=>feedbackQueue.retry(sent.key);
+          }
+          if (local && !sent) buttons.createEl('button',{text:'Retry upload'}).onclick=refresh;
+          else if (mode()!=='read' && sent?.state!=='processing') {
+            buttons.createEl('button',{text:'Return to pending'}).onclick=async()=>{
+              try {
+                if (sent) await client.rpc('review.withdraw',{vaultName,id:item.id,key:sent.key});
+                setAwaiting(item.id,false);
+                refresh();
+              } catch (error) { message(error); }
+            };
+          }
           continue;
         }
         if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Review inline':'Review'}).onclick = () => void exclusive(async task => {
@@ -359,7 +395,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           let first=true;
           for (const id of pass) {
             const allowed=()=>gate.owns(task) && !disposed && !doc.hidden && app.vault.getName()===vaultName &&
-              chat?.id()===chatId && mode()!=='read' && (first ? root.isConnected : !render);
+              (!chat || (!!chatId && chat.owns(chatId))) && mode()!=='read' && (first ? root.isConnected : !render);
             if (!allowed()) return;
             if (app.loadLocalStorage('glovebox.saved.'+id)) continue;
             const label=first?'Opening review…':'Opening next review…';
@@ -379,7 +415,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
                 const [fresh,payload]=await Promise.all([client.rpc<PendingSummary[]>('review.list',{vaultName}),get(id)]);
                 if (!allowed() || liveReviews(app).length) return;
                 const candidate=splitReviews(fresh).current.find(entry=>entry.id===id);
-                if (!candidate || app.loadLocalStorage('glovebox.revision.'+id)) continue;
+                if (!candidate || awaitingRevision(candidate)) continue;
                 next=candidate;
                 data=payload;
               }
@@ -424,19 +460,20 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   const unsubscribe = client.onConnectionChange(state => { if (state === 'connected') { attempts=0; refresh(); } });
   doc?.defaultView?.addEventListener?.('glovebox-review-progress',resume);
   doc?.defaultView?.addEventListener?.('glovebox-vault-mode',modeChanged);
-  doc?.defaultView?.addEventListener?.('glovebox-revision-state',changed);
+  doc?.defaultView?.addEventListener?.('glovebox-revision-state',revisionChanged);
   doc?.addEventListener('visibilitychange',refresh);
   doc?.defaultView?.addEventListener?.('glovebox-reviews',refresh);
   refresh();
   return () => {
     disposed = true;
+    feedbackQueue.dispose();
     if (retry!==undefined) window.clearTimeout(retry);
     close?.();
     unwatch();
     unsubscribe();
     doc?.defaultView?.removeEventListener?.('glovebox-review-progress',resume);
     doc?.defaultView?.removeEventListener?.('glovebox-vault-mode',modeChanged);
-    doc?.defaultView?.removeEventListener?.('glovebox-revision-state',changed);
+    doc?.defaultView?.removeEventListener?.('glovebox-revision-state',revisionChanged);
     doc?.removeEventListener('visibilitychange', refresh);
     doc?.defaultView?.removeEventListener?.('glovebox-reviews', refresh);
     button.remove();

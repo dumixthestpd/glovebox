@@ -3,13 +3,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { PendingItem, PendingSummary } from '../../src/remote/pendingTypes';
+import type { FeedbackInput, FeedbackRecord, PendingItem, PendingSummary } from '../../src/remote/pendingTypes';
 import { privateDir } from './mobileWorkspace';
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const validId = /^[a-f0-9-]{36}$/;
 const headerLimit = 8192;
 const maxItem = 12 * 1024 * 1024;
+
+// Only an active turn in this daemon can own a processing record.
+const processing = new Set<string>();
 
 class MissingReview extends Error {
   constructor() { super('This draft is no longer pending. Refresh to see current proposals.'); }
@@ -79,6 +82,7 @@ export class PendingReviews {
       const id = archived ? name.slice(0,-9) : name;
       const [header] = this.read(id,false,archived).split('\n',1);
       const item = { ...JSON.parse(header), id } as PendingSummary;
+      if (item.feedback?.state==='processing' && !processing.has(this.file(id))) item.feedback.state='attention';
       if (item.action==='replace' && !item.uncertain) {
         const {digest,payload}=this.get(id,archived);
         if (digest && typeof payload.before==='string' && (payload.before || digest===hash(''))) {
@@ -96,6 +100,73 @@ export class PendingReviews {
   get(id:string, archived=false): PendingItem {
     const data = this.read(id,true,archived);
     return JSON.parse(data.slice(data.indexOf('\n')+1));
+  }
+
+  // Keep the comment and its original proposal in one atomic file. A restart, archive or
+  // completed replacement cannot leave a separate work item pointing at the wrong draft.
+  private writeFeedback(id:string, feedback?:FeedbackRecord) {
+    const file=this.file(id);
+    const data=this.read(id,true);
+    const header=JSON.parse(data.slice(0,data.indexOf('\n'))) as PendingSummary;
+    const item=this.get(id);
+    if (feedback) {
+      const {key,chat,comment,created,state}=feedback;
+      header.feedback={key,chat,comment:comment.slice(0,200),created,state};
+      // Once the user requests changes the original must never auto-apply.
+      delete header.vaultGrant;
+      delete item.vaultGrant;
+    } else delete header.feedback;
+    item.feedback=feedback;
+    const line=JSON.stringify(header);
+    const updated=line+'\n'+JSON.stringify(item);
+    if (Buffer.byteLength(line)>=headerLimit || Buffer.byteLength(updated)>maxItem) throw new Error('Feedback is too large.');
+    const temp=file+'.'+randomUUID()+'.tmp';
+    try {
+      writeFileSync(temp,updated,{flag:'wx',mode:0o600});
+      renameSync(temp,file);
+    } finally {
+      try { unlinkSync(temp); } catch { /* renamed or not created */ }
+    }
+  }
+
+  submitFeedback(id:string,input:FeedbackInput) {
+    if (!input || typeof input.key!=='string' || !validId.test(input.key) ||
+        typeof input.chat!=='string' || !input.chat || input.chat.length>256 ||
+        typeof input.comment!=='string' || !input.comment.trim() || input.comment.length>16000 ||
+        typeof input.context!=='string' || input.context.length>64000) throw new Error('Invalid review feedback.');
+    const item=this.get(id);
+    if (item.uncertain) throw new Error('Check the previous save first.');
+    const previous=item.feedback;
+    if (previous) {
+      if (previous.key===input.key && previous.chat===input.chat && previous.comment===input.comment &&
+          previous.context===input.context) return;
+      throw new Error('Feedback already exists. Check Awaiting revision.');
+    }
+    const {key,chat,comment,context}=input;
+    this.writeFeedback(id,{key,chat,comment,context,created:Date.now(),state:'queued'});
+  }
+
+  startFeedback(id:string,key:string,chat:string) {
+    const feedback=this.get(id).feedback;
+    if (!feedback || feedback.key!==key || feedback.chat!==chat || feedback.state!=='queued') {
+      throw new Error('This feedback has already started or was withdrawn.');
+    }
+    this.writeFeedback(id,{...feedback,state:'processing'});
+    processing.add(this.file(id));
+  }
+
+  endFeedback(id:string,key:string) {
+    processing.delete(this.file(id));
+    try {
+      const feedback=this.get(id).feedback;
+      if (feedback?.key===key && feedback.state==='processing') this.writeFeedback(id,{...feedback,state:'attention'});
+    } catch (error) { if (!(error instanceof MissingReview)) throw error; }
+  }
+
+  clearFeedback(id:string,key:string) {
+    const feedback=this.get(id).feedback;
+    if (!feedback || feedback.key!==key || processing.has(this.file(id))) throw new Error('Feedback changed or in progress.');
+    this.writeFeedback(id);
   }
 
   remove(id:string) {
@@ -116,6 +187,11 @@ export class PendingReviews {
     const active=this.file(id), saved=active+'.archived';
     // A destination must never be overwritten.
     if (readdirSync(this.folder).includes(archive ? id+'.archived' : id)) throw new Error('Review already exists.');
+    // Restoring a draft must never re-submit its former feedback.
+    if (archive) {
+      const feedback=this.get(id).feedback;
+      if (feedback) this.writeFeedback(id,{...feedback,state:'attention'});
+    }
     renameSync(archive?active:saved,archive?saved:active);
   }
 
@@ -131,7 +207,7 @@ export class PendingReviews {
       let item:PendingItem;
       try { item=this.get(id); } catch { item=this.get(id,true); }
       const {action,path,before,after:replacement,destination,keep,filename,folder}=item.payload;
-      return {ok:true,id,uncertain:item.uncertain,action,path,before,after:replacement,destination,keep,filename,folder};
+      return {ok:true,id,feedback:item.feedback,uncertain:item.uncertain,action,path,before,after:replacement,destination,keep,filename,folder};
     }
     if (readOnly) throw new Error('Vault access is read only.');
     if (this.missingTarget) throw new Error('The old draft is gone. Leave other reviews alone and propose a new change against the current note.');
@@ -185,14 +261,23 @@ export class PendingReviews {
 
   finishRevision(payload:Record<string,unknown>,newId?:string):boolean {
     const source=this.revision;
+    if (source?.action==='deliver' && payload.action==='deliver' && newId && newId!==source.id) {
+      const original=this.get(source.id);
+      const next=this.get(newId);
+      if (next.uncertain || next.payload.action!=='deliver' || next.payload.filename!==original.payload.filename ||
+          next.payload.folder!==original.payload.folder || next.payload.base64===original.payload.base64) return false;
+      this.move(source.id,true);
+      this.revision=undefined;
+      return true;
+    }
     if (!source || source.action!=='replace' || payload.action!==source.action ||
       payload.path!==source.path || newId===source.id) return false;
     const read=typeof payload.revision==='string' && this.sources.get(payload.revision);
     const before=payload.before;
-    if (!read || read.path!==source.path || !read.text || typeof before!=='string' || !before ||
-        read.text.indexOf(before)<0 || read.text.indexOf(before)!==read.text.lastIndexOf(before)) return false;
+    if (!read || read.path!==source.path || read.text===undefined || typeof before!=='string' ||
+        (!before && read.text!=='') || read.text.indexOf(before)<0 || read.text.indexOf(before)!==read.text.lastIndexOf(before)) return false;
     // A different edit to the same file cannot retire this request.
-    if (typeof source.before!=='string' || !(before.includes(source.before) || source.before.includes(before) ||
+    if (typeof source.before!=='string' || (!source.before && before) || !(before.includes(source.before) || source.before.includes(before) ||
         (source.digest!==read.digest && !read.text.includes(source.before)))) return false;
     if (newId) {
       const replacement=this.get(newId);
@@ -209,7 +294,7 @@ export class PendingReviews {
     const source=this.get(id);
     if (source.uncertain || source.payload.action!=='replace' || !source.digest) return;
     for (const entry of this.list()) {
-      if (entry.id===id || entry.id===except || entry.uncertain) continue;
+      if (entry.id===id || entry.id===except || entry.uncertain || entry.feedback) continue;
       const item=this.get(entry.id);
       if (item.digest===source.digest && item.payload.action===source.payload.action &&
         item.payload.path===source.payload.path && item.payload.before===source.payload.before) this.move(entry.id,true);

@@ -330,6 +330,14 @@ export class PocketCodexServer {
       const reviews = new PendingReviews(path.dirname(scope.codexHome),clientId,vaultName);
       if (method === 'review.list') return reviews.list();
       if (method === 'review.get') return reviews.get(id);
+      if (method === 'review.feedback') {
+        reviews.submitFeedback(id,(params as {feedback:Parameters<PendingReviews['submitFeedback']>[1]}).feedback);
+        return {ok:true};
+      }
+      if (method === 'review.withdraw') {
+        reviews.clearFeedback(id,(params as {key:string}).key);
+        return {ok:true};
+      }
       if (method === 'review.remove') {
         reviews.dismiss(id,(params as {applied?:boolean}).applied===true);
         return {ok:true};
@@ -793,8 +801,15 @@ export class PocketCodexServer {
     host.reviews?.reset();
     const missingReview=params.revisesReviewId && !params.vaultReadOnly &&
       host.reviews?.beginRevision(params.revisesReviewId)==='missing';
+    const feedback=request.reviewFeedback;
+    const reviewId=params.revisesReviewId;
+    if (feedback) {
+      if (!host.reviews || !reviewId || missingReview || params.vaultReadOnly) throw new Error('Review unavailable.');
+      host.reviews.startFeedback(reviewId,feedback.key,feedback.chat);
+      this.sendEvent(host,'reviewsChanged',null);
+    }
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
-    host.deferReviews = !!missingReview || params.deferReviews === true;
+    host.deferReviews = !!feedback || !!missingReview || params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
     host.vaultGrant = !host.vaultReadOnly && !host.deferReviews && !params.revisesReviewId &&
       typeof params.vaultGrant==='string' && /^[0-9a-f-]{36}$/.test(params.vaultGrant) ? params.vaultGrant : undefined;
@@ -830,6 +845,11 @@ export class PocketCodexServer {
         this.emit(host, { k: 'err', error: err instanceof Error ? err.message : String(err) });
       } finally {
         host.queryRunning = false;
+        if (feedback && reviewId) {
+          try { host.reviews?.endFeedback(reviewId,feedback.key); }
+          catch { this.options.log('[glovebox] Feedback status needs refresh.'); }
+          this.sendEvent(host,'reviewsChanged',null);
+        }
         host.reconnectWaiters?.forEach(wake => wake());
         host.activeQueryGrant = undefined;
         if (host.grant?.background && this.hosts.get(host.runtimeId) === host) {

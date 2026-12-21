@@ -156,3 +156,73 @@ test('groups alternative initial drafts for the same empty note',()=>{
   expect(items[0].revisionGroup).toBeTruthy();
   expect(items[1].revisionGroup).toBe(items[0].revisionGroup);
 });
+
+describe('durable review feedback',()=>{
+  const input={key:'1a7d6809-7033-4726-91c3-d8385ef7ebf7',chat:'course',comment:'Explain why',context:'{"path":"A.md"}'};
+  const setup=(device:string)=>{
+    const q=new PendingReviews(dir,device,'Course');
+    q.remember({ok:true,path:'A.md',revision:'r',text:'abc'});
+    const {id}=q.add({action:'replace',path:'A.md',revision:'r',before:'abc',after:'def'});
+    return {q,id};
+  };
+  it('accepts several comments while another revision runs and deduplicates delivery',()=>{
+    const {q,id}=setup('inbox');
+    const other=q.add({action:'deliver',filename:'b.md',folder:'Notes',base64:'YQ=='});
+    q.submitFeedback(id,input);
+    const reader=new PendingReviews(dir,'inbox','Course');
+    reader.submitFeedback(id,input);
+    expect(reader.list().find(i=>i.id===id)?.feedback?.state).toBe('queued');
+    reader.startFeedback(id,input.key,input.chat);
+    const second={...input,key:'1a7d6809-7033-4726-91c3-d8385ef7ebf8',comment:'Use units'};
+    q.submitFeedback(other.id,second);
+    expect(q.list().map(i=>i.feedback?.state).sort()).toEqual(['processing','queued']);
+    expect(q.manage({operation:'inspect',id},false)).toMatchObject({feedback:{comment:'Explain why'}});
+    expect(()=>q.startFeedback(id,input.key,input.chat)).toThrow();
+    expect(()=>q.startFeedback(other.id,second.key,'wrong')).toThrow();
+    expect(()=>q.submitFeedback(id,second)).toThrow();
+    reader.endFeedback(id,input.key);
+    expect(q.get(id).feedback?.state).toBe('attention');
+    expect(q.get(other.id).feedback?.state).toBe('queued');
+    expect(()=>q.clearFeedback(id,second.key)).toThrow();
+    q.clearFeedback(id,input.key);
+    expect(q.get(id).feedback).toBeUndefined();
+  });
+  it('keeps a proposal and its feedback together until a replacement is saved',()=>{
+    const {q,id}=setup('feedback-replace');
+    q.submitFeedback(id,input);
+    q.beginRevision(id);
+    q.startFeedback(id,input.key,input.chat);
+    q.remember({ok:true,path:'A.md',revision:'new',text:'abc'});
+    const edit={action:'replace',path:'A.md',revision:'new',before:'abc',after:'better'};
+    const next=q.add(edit);
+    expect(q.finishRevision(edit,next.id)).toBe(true);
+    q.endFeedback(id,input.key);
+    expect(q.list().map(row=>row.id)).toEqual([next.id]);
+    expect(q.get(next.id).feedback).toBeUndefined();
+    expect(()=>q.submitFeedback(id,input)).toThrow();
+  });
+});
+
+test('requesting changes cancels automatic sync and restoring an archived draft cannot replay old feedback',()=>{
+  const q=new PendingReviews(dir,'feedback-restore','vault');
+  const {id}=q.add({action:'deliver',filename:'a.md',folder:'Notes',base64:'YQ=='},false,'full');
+  q.submitFeedback(id,{key:'1a7d6809-7033-4726-91c3-d8385ef7ebf8',chat:'a',comment:'Revise',context:'{}'});
+  expect(q.get(id).vaultGrant).toBeUndefined();
+  q.manage({operation:'archive',id},false);
+  q.manage({operation:'restore',id},false);
+  expect(q.list()[0].feedback?.state).toBe('attention');
+});
+
+test('a revised attachment for the same destination retires its feedback without approving the file',()=>{
+  const q=new PendingReviews(dir,'feedback-attachment','vault');
+  const file={action:'deliver',filename:'figure.svg',folder:'Notes',base64:'YQ=='};
+  const {id}=q.add(file);
+  q.beginRevision(id);
+  const revised={...file,base64:'Yg=='};
+  const other={...revised,folder:'Other'};
+  expect(q.finishRevision(other,q.add(other).id)).toBe(false);
+  const replacement=q.add(revised);
+  expect(q.finishRevision(revised,replacement.id)).toBe(true);
+  expect(q.list().map(i=>i.id)).toContain(replacement.id);
+  expect(q.list().map(i=>i.id)).not.toContain(id);
+});

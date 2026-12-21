@@ -218,13 +218,13 @@ export class MobileVault {
         }
         request.onclick = () => {
           if (applying || finished) return;
-          if (this.revise && !inline && request.textContent !== 'Send to current chat') {
-            request.textContent = 'Send to current chat';
+          if (this.revise && !inline && request.textContent !== 'Submit feedback') {
+            request.textContent = 'Submit feedback';
             comment.focus();
             return;
           }
           if (showFeedback(comment, request)) {
-            if (this.revise) request.textContent = 'Send to current chat';
+            if (this.revise) request.textContent = 'Submit feedback';
             return;
           }
           if (!comment.value.trim()) { comment.focus(); return; }

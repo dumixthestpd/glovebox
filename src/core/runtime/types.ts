@@ -45,6 +45,7 @@ export type AskUserQuestionCallback = (
 export interface ChatTurnRequest {
   text: string;
   revisesReviewId?: string;
+  reviewFeedback?: {key:string;chat:string};
   images?: ImageAttachment[];
   currentNotePath?: string;
   editorSelection?: EditorSelectionContext | null;

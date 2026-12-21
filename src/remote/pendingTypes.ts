@@ -1,6 +1,11 @@
 import type { ReviewFocus } from '../utils/reviewQuote';
 
+export type FeedbackInput = {key:string;chat:string;comment:string;context:string};
+export type FeedbackRecord = FeedbackInput & {created:number;state:'queued'|'processing'|'attention'};
+export type FeedbackSummary = Omit<FeedbackRecord,'context'>;
+
 export type PendingSummary = {
+  feedback?:FeedbackSummary;
   id: string;
   vaultGrant?:string;
   action: string;
@@ -13,7 +18,7 @@ export type PendingSummary = {
   heading?:string;
 };
 
-export type PendingItem = { vaultGrant?:string; payload: Record<string, unknown>; digest?: string; uncertain: boolean };
+export type PendingItem = { feedback?:FeedbackRecord; vaultGrant?:string; payload: Record<string, unknown>; digest?: string; uncertain: boolean };
 export const deferReviewKey = 'glovebox.defer-reviews';
 
 export function revisionContext(path:string, item:PendingItem, draft?:string, focus?:ReviewFocus) {
