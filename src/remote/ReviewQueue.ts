@@ -1,4 +1,4 @@
-import type { App } from 'obsidian';
+import { type App, MarkdownView } from 'obsidian';
 
 import { visible } from './attachment';
 import type { PendingSummary } from './pendingTypes';
@@ -26,24 +26,40 @@ export function splitReviews(items:PendingSummary[],open=new Set<string>(),sent=
   return {current,awaiting,earlier:earlier.sort((a,b)=>b.created-a.created)};
 }
 
-// A changed base requires a fresh proposal. Never send local note contents to the queue.
-export async function staleGroups(app:App,items:PendingSummary[]) {
-  const stale=new Set<string>();
-  const hashes=new Map<string,string>();
-  for (const {path,sourceDigest,revisionGroup,uncertain} of items) {
-    if (!revisionGroup || !sourceDigest || uncertain || !visible(path)) continue;
+export type ReviewKind = 'Conflict' | 'Proposed edit' | 'Needs checking';
+
+export function reviewKind(text: string | undefined, before: unknown): ReviewKind {
+  if (text === undefined || typeof before !== 'string') return 'Needs checking';
+  return reviewPassage(text,before).kind === 'exact' ? 'Proposed edit' : 'Conflict';
+}
+
+// Only fetch a draft when its source changed. Never upload live note text to classify a review.
+export async function inspectReviews(app:App, items:PendingSummary[],
+  original:(item:PendingSummary)=>Promise<unknown>, active:()=>boolean) {
+  const kinds = new Map<string,ReviewKind>();
+  const sources = new Map<string,{text:string; hash:string}>();
+  for (const item of items) {
+    if (!active()) break;
+    const {path,sourceDigest,revisionGroup,uncertain} = item;
+    if (!revisionGroup || !sourceDigest || uncertain || !visible(path) || kinds.has(revisionGroup)) continue;
     try {
-      const file=app.vault.getFileByPath(path);
-      if (!file || file.stat.size>240000) continue;
-      if (!hashes.has(path)) {
-        const bytes=new TextEncoder().encode(await app.vault.read(file));
-        const digest=await crypto.subtle.digest('SHA-256',bytes);
-        hashes.set(path,Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''));
+      const file = app.vault.getFileByPath(path);
+      if (!file || file.stat.size > 240000) continue;
+      let source = sources.get(path);
+      if (!source) {
+        const editor = app.workspace.getLeavesOfType('markdown').map(leaf=>leaf.view)
+          .find((view):view is MarkdownView=>view instanceof MarkdownView && view.file===file && view.getMode()==='source');
+        const text = editor ? editor.editor.getValue() : await app.vault.read(file);
+        if (text.length > 60000) continue;
+        const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+        source = {text,hash:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('')};
+        sources.set(path,source);
       }
-      if (hashes.get(path)!==sourceDigest) stale.add(revisionGroup);
-    } catch { /* Keep unverifiable items visible. Approval always checks the live source. */ }
+      if (!active()) break;
+      kinds.set(revisionGroup, source.hash === sourceDigest ? 'Proposed edit' : reviewKind(source.text,await original(item)));
+    } catch { kinds.set(revisionGroup,'Needs checking'); }
   }
-  return stale;
+  return kinds;
 }
 
 // Only a verbatim, line-bounded match can be reviewed for saving on a new snapshot.

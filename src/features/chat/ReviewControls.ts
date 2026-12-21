@@ -3,6 +3,7 @@ export function inlineControls(root: HTMLElement, path: string, preview: HTMLEle
   input: HTMLTextAreaElement, feedback: HTMLTextAreaElement, original: string) {
   const header = root.createEl('header', { cls: 'pocket-codex-review-heading' });
   root.prepend(header);
+  header.createEl('b', {text:'Proposed edit',cls:'pocket-codex-edit-label'});
   const name = header.createEl('strong', { text: path });
   name.title = path;
   const position = header.createEl('small');

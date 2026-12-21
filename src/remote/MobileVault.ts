@@ -17,6 +17,7 @@ type Snapshot = { file: TFile; path: string; revision: string } & ({ text: strin
 type Review = {
   permission: VaultPermission;
   replacement?: string;
+  resolving?: boolean;
   retarget?: (selection: {start:number; base:string}, draft:string) => void;
   inline?: InlineReview;
   operation?: 'move' | 'trash' | 'mkdir';
@@ -116,14 +117,14 @@ export class MobileVault {
             const result = await this.review({
               permission, target:path, generation, next:'Read the current source before revising.',
               inline:new InlineReview(this.app,path,text,passage.start,passage.base,draft,this.view(file),id,!located),
-              render:content=>renderReviewFields(content,path,passage.base,draft,
-                reason + ' Select the text to replace in the note, then tap Use selection to preview.'),
+              render:content=>renderReviewFields(content,path,original,draft,
+                reason + ' Select the text to replace in the note, then tap Use selection to preview.', 'unlocated'),
               retarget:(range, value)=>{ selected = {...range, draft:value}; },
               apply:async()=>{ throw new Error('Choose a passage first.'); },
             }) as {ok:boolean;status?:string;error?:string};
             if (!selected || result.status !== 'retarget') return result;
             if (generation !== this.generation || this.snapshot !== snapshot) return {ok:false,status:'changed'};
-            this.reviewReason = 'Selected text · Check the highlighted location before accepting.';
+            this.reviewReason = 'Check the selected range. Merge lets you edit a copy of the draft before saving.';
             return await this.execute({action, path, revision:snapshot.revision, before:selected.base, after:selected.draft},
               permission, selected.start) as {ok:boolean;status?:string;error?:string};
           } finally { this.reviewReason=''; this.reviewingPending=false; this.revise=undefined; this.pendingId=undefined; }
@@ -150,7 +151,7 @@ export class MobileVault {
     this.snapshot = undefined;
   }
 
-  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, retarget }: Review): Promise<unknown> {
+  private async review({ inline, operation, target, generation, next, render, apply, permission, replacement, retarget, resolving }: Review): Promise<unknown> {
     if (this.modal || this.generation !== generation) throw new Error('Review expired.');
     if (permission() === 'read') return {ok:false,status:'read_only',error:'This chat has read-only Vault access.'};
     if (!retarget && !this.reviewingPending && permission() === 'full') {
@@ -206,17 +207,18 @@ export class MobileVault {
         finish(feedback ? 'revise' : deferred ? 'defer' : 'rejected');
       };
       modal.onOpen = () => {
-        const accept = operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
-        modal.setTitle(operation ? accept : 'Review edit');
+        const accept = resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        modal.setTitle(resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
         const request = actions.createEl('button', { text: 'Request changes' });
         if (this.reviewingPending) {
-          const discard = actions.createEl('button', {text:'Discard draft'});
+          const discard = actions.createEl('button', {text:resolving ? 'Keep version 1' : retarget ? 'Keep current note' : 'Discard draft'});
+          const confirm = resolving || retarget ? 'Confirm discard draft' : 'Confirm discard';
           discard.onclick = () => {
             if (applying || finished) return;
-            if (discard.textContent !== 'Confirm discard') {
-              discard.textContent = 'Confirm discard';
+            if (discard.textContent !== confirm) {
+              discard.textContent = confirm;
               return;
             }
             finish('discard');
@@ -231,6 +233,7 @@ export class MobileVault {
         }
         request.onclick = () => {
           if (applying || finished) return;
+          if (resolving && input && !input.hidden) { new Notice('Finish or cancel the merge first.'); return; }
           if (this.revise && !inline && request.textContent !== 'Submit feedback') {
             request.textContent = 'Submit feedback';
             comment.focus();
@@ -262,7 +265,26 @@ export class MobileVault {
           };
           return;
         }
-        actions.createEl('button', { text: accept, cls: operation === 'trash' ? 'mod-warning' : 'mod-cta' }).onclick = async () => {
+        const merge = resolving && input ? actions.createEl('button',{text:'Merge'}) : undefined;
+        const save = actions.createEl('button', { text: accept, cls: operation === 'trash' ? 'mod-warning' : 'mod-cta' });
+        if (merge && input) {
+          input.hidden = true;
+          const draft = input.value;
+          let merged = draft;
+          merge.onclick = () => {
+            if (applying || finished) return;
+            if (comment.value.trim()) { new Notice('Submit or clear your feedback first.'); return; }
+            actions.querySelector?.<HTMLButtonElement>('.pocket-codex-feedback-cancel')?.click();
+            if (!input.hidden) merged = input.value;
+            input.hidden = !input.hidden;
+            input.value = input.hidden ? draft : merged;
+            merge.textContent = input.hidden ? 'Merge' : 'Back to versions';
+            save.textContent = input.hidden ? accept : 'Save merge';
+            request.hidden = !input.hidden || !this.revise;
+            if (!input.hidden) input.focus?.({preventScroll:true});
+          };
+        }
+        save.onclick = async () => {
           if (applying || finished || generation !== this.generation) return;
           applying = true;
           if (input) input.disabled = true;
@@ -577,11 +599,11 @@ export class MobileVault {
       }
       this.snapshot = undefined;
       return await this.review({
-        permission, replacement:after, target, generation,
+        permission, replacement:after, target, generation, resolving:selectedStart !== undefined,
         next: 'Continue this turn. Call mobile_read for this path, then mobile_replace with the revised proposal based on the feedback.',
         inline: /\.md$/i.test(target)
           ? new InlineReview(this.app, target, snapshot.text, offset, before, after, view, this.pendingId) : undefined,
-        render: content => renderReviewFields(content, target, before, after, this.reviewReason),
+        render: content => renderReviewFields(content, target, before, after, this.reviewReason, selectedStart !== undefined ? 'selected' : undefined),
         apply: async (replacement, started) => {
           const verify = (text: string, baseline = snapshot.text) => {
             if (generation !== this.generation || file.path !== target || vault.getFileByPath(target) !== file || text !== baseline) {

@@ -71,3 +71,12 @@ test('only retries acknowledgement after a confirmed Full save, never the mutati
   expect(deferredAction({...draft,uncertain:true},'a',false,false)).toBe('manual');
   expect(deferredAction({...draft,vaultGrant:undefined},'a',false,false)).toBe('manual');
 });
+
+it('distinguishes unrelated changes, conflicts and unchecked sources',async()=>{
+  const { reviewKind } = await import('@/remote/ReviewQueue');
+  expect(reviewKind('intro\nblue','blue')).toBe('Proposed edit');
+  expect(reviewKind('blue\nblue','blue')).toBe('Conflict');
+  expect(reviewKind('intro\ngreen','blue')).toBe('Conflict');
+  expect(reviewKind('intro\nblue now','blue')).toBe('Conflict');
+  expect(reviewKind(undefined,'blue')).toBe('Needs checking');
+});

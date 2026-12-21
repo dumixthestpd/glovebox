@@ -1,6 +1,7 @@
 import { diffChars, diffLines } from 'diff';
 import { type App, type MarkdownView, Notice } from 'obsidian';
 
+import { compareVersions } from './ConflictReview';
 import { InlineReview } from './InlineReview';
 import { inlineControls, showFeedback } from './ReviewControls';
 import type { ChatState } from './state/ChatState';
@@ -133,6 +134,7 @@ class SelectionInlineReview extends InlineReview {
 
 export function renderReviewFields(
   contentEl: HTMLElement, path: string, original: string, replacement: string, reason = '',
+  conflict?: 'unlocated' | 'selected',
 ) {
   contentEl.addClass('pocket-codex-selection-review');
   const inline = contentEl.classList?.contains('pocket-codex-inline-review');
@@ -144,6 +146,19 @@ export function renderReviewFields(
   input.rows = 7;
   const controls = renderReviewActions(contentEl);
   const base = original.replace(/\r\n?/g, '\n');
+  if (inline && conflict) {
+    const header = contentEl.createEl('header', {cls:'pocket-codex-review-heading'});
+    contentEl.prepend(header);
+    header.createEl('b', {text:'Conflict',cls:'pocket-codex-conflict-label'});
+    header.createEl('strong', {text:path});
+    if (conflict === 'selected') header.createEl('small', {text:'Line ' + contentEl.dataset.startLine});
+    preview.createEl('p',{text:reason});
+    compareVersions(preview,base,input.value,conflict === 'selected');
+    input.hidden = controls.feedback.hidden = true;
+    input.setAttribute('aria-label','Merged text');
+    controls.feedback.setAttribute('aria-label','Feedback for the agent');
+    return {input,...controls};
+  }
   const update = inline ? inlineControls(contentEl, path, preview, input, controls.feedback, base) : undefined;
   const refresh = () => {
     preview.textContent = '';

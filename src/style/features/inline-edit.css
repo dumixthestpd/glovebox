@@ -583,3 +583,49 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
   max-height: var(--review-available, 80vh);
   box-shadow: var(--shadow-s);
 }
+
+.pocket-codex-conflict-label,
+.pocket-codex-edit-label {
+  display: block;
+  font-size: var(--font-ui-small);
+  color: var(--text-accent);
+}
+
+.pocket-codex-conflict-label {
+  color: var(--text-warning);
+}
+
+.pocket-codex-inline-review .pocket-codex-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: var(--size-4-2);
+  padding: var(--size-4-2);
+  white-space: normal;
+}
+
+.pocket-codex-versions section {
+  min-width: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-2);
+  font: var(--font-ui-small) var(--font-interface);
+  background: var(--background-secondary);
+}
+
+.pocket-codex-versions small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: var(--size-4-1);
+}
+
+.pocket-codex-versions section pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  margin: var(--size-4-2) 0 0;
+  font: var(--font-ui-small)/1.5 var(--font-monospace);
+}
+
+.pocket-codex-versions section:last-child mark {
+  background: rgba(var(--color-green-rgb), 0.32);
+}

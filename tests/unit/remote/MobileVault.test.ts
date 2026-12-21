@@ -587,7 +587,7 @@ describe('initialize empty Vault notes',()=>{
   });
 });
 
-it.each(['accept', 'stale', 'revoked'])('reviews a selected repeated passage before saving: %s', async decision => {
+it.each(['draft', 'keep', 'merge', 'stale', 'revoked'])('reviews a selected repeated passage before saving: %s', async decision => {
   const { Modal } = await import('obsidian');
   const file = {path:'Note.md'};
   let disk = 'blue\nblue';
@@ -606,21 +606,30 @@ it.each(['accept', 'stale', 'revoked'])('reviews a selected repeated passage bef
     }});
     this.onOpen();
     expect(process).not.toHaveBeenCalled();
-    previews.push([!!buttons.Accept, fields[0].value]);
+    expect(buttons.Accept).toBeUndefined();
+    previews.push([!!buttons['Use version 2'], fields[0].value]);
     if (++opened === 1) {
-      fields[0].value = 'edited green';
       buttons['Use selection'].onclick!();
     } else {
       if (decision === 'stale') disk = 'user edits';
       if (decision === 'revoked') write = false;
-      buttons.Accept.onclick!();
+      if (decision === 'keep') {
+        buttons['Keep version 1'].onclick!();
+        buttons['Keep version 1'].onclick!();
+      } else {
+        if (decision === 'merge') {
+          buttons.Merge.onclick!();
+          fields[0].value = 'merged';
+        }
+        buttons['Use version 2'].onclick!();
+      }
     }
   });
   try {
     const result = await device.reviewPending({payload:{action:'replace',path:file.path,before:'blue',after:'green'},
       digest:'changed',uncertain:false},'review',()=>write?'write':'read');
-    expect(previews).toEqual([[false,'green'],[true,'edited green']]);
-    expect(result.status).toBe(decision==='accept'?'applied':decision==='stale'?'changed':'read_only');
-    expect(disk).toBe(decision==='accept'?'blue\nedited green':decision==='stale'?'user edits':'blue\nblue');
+    expect(previews).toEqual([[false,'green'],[true,'green']]);
+    expect(result.status).toBe(decision==='keep'?'discard':decision==='stale'?'changed':decision==='revoked'?'read_only':'applied');
+    expect(disk).toBe(decision==='draft'?'blue\ngreen':decision==='merge'?'blue\nmerged':decision==='stale'?'user edits':'blue\nblue');
   } finally {open.mockRestore();}
 });
