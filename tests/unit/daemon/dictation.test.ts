@@ -53,3 +53,10 @@ it('stops capture before authentication and preserves password focus on return',
   password.remove();
   input.remove();
 });
+
+it('accepts the exact maximum client voice block and rejects another sample', async () => {
+  const { partSeconds } = await import('../../../src/remote/voiceParts');
+  const max = 16000 * 2 * partSeconds;
+  expect(decodeAudio(Buffer.alloc(max).toString('base64')).length).toBe(max);
+  expect(() => decodeAudio(Buffer.alloc(max + 2).toString('base64'))).toThrow('too long');
+});

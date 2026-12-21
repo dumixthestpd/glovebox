@@ -3,7 +3,7 @@ import { type App, Notice, setIcon } from 'obsidian';
 import { getRemoteClient } from './registration';
 import { insertTranscript, transcriptPosition } from './transcript';
 import { type Clip, clipStore, showClips } from './VoiceClips';
-import { decodeRecording, recognizeParts, recordingLabel } from './voiceParts';
+import { decodeRecording, partSeconds, recognizeParts, recordingLabel, resumeTranscript } from './voiceParts';
 
 function pcm(samples:Float32Array) {
   const bytes = new Uint8Array(samples.length * 2);
@@ -66,15 +66,25 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       if (id !== generation || !input.isConnected) throw new Error('Draft changed.');
     };
     try {
+      if (clip.completed && clip.parts.length) {
+        check();
+        insertTranscript(input,clip.parts.join(' '),position);
+        return;
+      }
       const parts = await decodeRecording(new Blob([clip.bytes],{type:clip.type}));
       check();
-      const text = await recognizeParts(parts,clip.parts,async (part,index)=>{
+      const saved = resumeTranscript(clip);
+      const text = await recognizeParts(parts,saved,async (part,index)=>{
         check();
-        button.setText('Transcribing ' + (index+1) + '/' + parts.length);
+        if (parts.length > 1) button.setText('Transcribing ' + (index+1) + '/' + parts.length);
         const result = await getRemoteClient().rpc<{text:string}>('voice.transcribe',{data:pcm(part)});
         check();
         return result.text;
-      },async()=>{ await store.put(clip); });
+      },async()=>{
+        clip.parts = saved;
+        clip.partSeconds = partSeconds;
+        await store.put(clip);
+      });
       check();
       clip.completed = Date.now();
       await store.put(clip);

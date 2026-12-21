@@ -1,11 +1,26 @@
-// Keep each request below 768 KB and cut near a quiet 25 ms window.
+// 120 s of 16 kHz mono PCM16 encodes to the Mac's 5,120,000 base64 character limit.
+export const partSeconds = 120;
+const rate = 16000;
+const limit = partSeconds * rate;
+
+export function resumeTranscript(clip: {parts:string[]; completed?:number; partSeconds?:number}) {
+  // Old partial transcripts used different offsets. Restart from the saved audio.
+  return clip.completed || clip.partSeconds === partSeconds ? clip.parts : [];
+}
+
 export function audioParts(samples: Float32Array) {
+  if (samples.length <= limit) return [samples];
   const parts: Float32Array[] = [];
   let start = 0;
-  while (samples.length - start > 18 * 16000) {
-    let end = start + 16 * 16000;
+  while (samples.length - start > limit) {
+    const remaining = samples.length - start;
+    const count = Math.ceil(remaining / limit);
+    const middle = start + Math.floor(remaining / count);
+    const low = Math.max(middle - rate, samples.length - (count - 1) * limit);
+    const high = Math.min(middle + rate, start + limit);
+    let end = middle;
     let min = Infinity;
-    for (let i = start + 14 * 16000; i < start + 17 * 16000; i += 400) {
+    for (let i = low; i + 400 <= high; i += 400) {
       let energy = 0;
       for (let j = i; j < i + 400; ++j) energy += samples[j] ** 2;
       if (energy < min) { min = energy; end = i + 200; }

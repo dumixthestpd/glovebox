@@ -6,6 +6,7 @@ export type Clip = {
   bytes:ArrayBuffer;
   type:string;
   parts:string[];
+  partSeconds?:number;
   completed?:number;
   chunkCount?:number;
 };

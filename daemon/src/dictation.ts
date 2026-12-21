@@ -26,7 +26,8 @@ with contextlib.redirect_stdout(sys.stderr):
     from mlx_audio.stt import load
     mx.set_cache_limit(64 * 1024**2)
     model = load(str(model_dir))
-    result = model.generate(audio, chunk_duration=18, max_tokens=350, repetition_penalty=1.08)
+    token_budget = max(350, round(len(audio) / 16000 * 20))
+    result = model.generate(audio, chunk_duration=120, max_tokens=token_budget, repetition_penalty=1.08)
 print(result.text.strip())
 `;
 
