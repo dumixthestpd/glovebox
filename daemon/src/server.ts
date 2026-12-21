@@ -16,6 +16,7 @@ import { PasskeyService } from './passkey';
 import { PendingReviews } from './pendingReviews';
 import { SessionGrant } from './sessionAccess';
 import type { Server } from 'http';
+import type { Socket } from 'node:net';
 import { type WebSocket, WebSocketServer } from 'ws';
 
 import { version as DAEMON_VERSION } from '../../manifest.json';
@@ -149,7 +150,7 @@ export class PocketCodexServer {
     const wss = new WebSocketServer({ host, port });
     this.wss = wss;
 
-    wss.on('connection', (socket) => this.handleConnection(socket));
+    wss.on('connection', (socket, request) => this.handleConnection(socket, request.socket));
 
     this.gcTimer = setInterval(() => this.collectOrphans(), GC_INTERVAL_MS);
     return new Promise((resolve, reject) => {
@@ -181,7 +182,7 @@ export class PocketCodexServer {
 
   // -------------------------------------------------------------------------
 
-  private handleConnection(socket: WebSocket): void {
+  private handleConnection(socket: WebSocket, transport: Socket): void {
     const { log } = this.options;
     socketMeta.set(socket, { authed: false });
     let lastActivity = Date.now();
@@ -191,6 +192,21 @@ export class PocketCodexServer {
     socket.on('pong', markActive);
     socket.on('message', markActive);
     socket.once('close', watchdog.stop);
+
+    // A health probe sits behind the recording on the same TCP stream.
+    // ws emits 'message' only after the entire frame has arrived. Report
+    // actual inbound progress so both watchdogs stay alive during a slow upload.
+    let lastProgress = lastActivity;
+    const onData = () => {
+      if (!socketMeta.get(socket)?.authed || socket.readyState !== socket.OPEN) return;
+      markActive();
+      if (lastActivity - lastProgress < 4000 || socket.bufferedAmount) return;
+      lastProgress = lastActivity;
+      this.send(socket, { t: 'upload.progress' });
+    };
+    socket.on('message', () => { lastProgress = Date.now(); });
+    transport.on('data', onData);
+    socket.once('close', () => transport.off('data', onData));
 
     const handshakeTimer = setTimeout(() => {
       if (!socketMeta.get(socket)?.authed) socket.terminate();

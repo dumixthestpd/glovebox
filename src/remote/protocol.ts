@@ -148,6 +148,7 @@ export type ClientMessage =
   | { t: 'q.cancel'; runtimeId: string };
 
 export type ServerMessage =
+  | { t: 'upload.progress' }
   | { t: 'hello.ok'; proto: number; daemonVersion: string; vaultPath: string; vaultName: string; providers: string[] }
   | { t: 'hello.err'; error: string }
   | { t: 'rpc.ok'; id: number; result: unknown }
