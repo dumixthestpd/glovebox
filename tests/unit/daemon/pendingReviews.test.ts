@@ -147,3 +147,12 @@ test('only a trusted Full turn can label a deferred change, never an uncertain d
   expect(queue.get(uncertain.id).vaultGrant).toBeUndefined();
   expect(JSON.stringify(queue.manage({operation:'list'},false))).not.toContain('grant-a');
 });
+
+test('groups alternative initial drafts for the same empty note',()=>{
+  const q=new PendingReviews(dir,'empty-note','course');
+  q.remember({ok:true,path:'Chapter.md',revision:'rev',text:''});
+  for (const after of ['first','second']) q.add({action:'replace',path:'Chapter.md',revision:'rev',before:'',after});
+  const items=q.list();
+  expect(items[0].revisionGroup).toBeTruthy();
+  expect(items[1].revisionGroup).toBe(items[0].revisionGroup);
+});

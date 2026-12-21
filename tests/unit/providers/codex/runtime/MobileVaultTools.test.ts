@@ -1,5 +1,5 @@
 import { CodexDynamicToolRegistry } from '@/providers/codex/runtime/CodexDynamicToolRegistry';
-import { registerMobileTools } from '@/providers/codex/runtime/MobileVaultTools';
+import { folderInstructions, mobileInstructions, registerMobileTools } from '@/providers/codex/runtime/MobileVaultTools';
 
 it('supports destination paths with the filename-only tool of an older thread', async () => {
   const registry = new CodexDynamicToolRegistry();
@@ -37,4 +37,9 @@ it('reaches the scoped review queue from both new and existing mobile threads',a
   expect(call).toHaveBeenCalledWith(expect.objectContaining({action:'review',operation:'list'}));
   await invoke('mobile_replace',{path:'.glovebox/reviews',revision:'one',before:'archive',after:''});
   expect(call).toHaveBeenLastCalledWith(expect.objectContaining({action:'review',operation:'archive',id:'one'}));
+});
+
+it('distinguishes automatic sync and supports initializing empty notes',()=>{
+  expect(folderInstructions).toContain('automatic:true');
+  expect(mobileInstructions).toContain('empty string');
 });

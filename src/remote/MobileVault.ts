@@ -45,6 +45,8 @@ async function fingerprint(bytes: Uint8Array): Promise<string> {
 }
 
 export function uniqueRange(text: string, before: string): number {
+  // Only a completely empty snapshot has exactly one possible insertion point.
+  if (text === '' && before === '') return 0;
   const offset = text.indexOf(before);
   if (!before || offset < 0 || text.indexOf(before, offset + 1) !== -1) {
     throw new Error('Choose one unique nonempty passage from a fresh read.');

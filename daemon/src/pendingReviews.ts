@@ -81,7 +81,7 @@ export class PendingReviews {
       const item = { ...JSON.parse(header), id } as PendingSummary;
       if (item.action==='replace' && !item.uncertain) {
         const {digest,payload}=this.get(id,archived);
-        if (digest && typeof payload.before==='string' && payload.before) {
+        if (digest && typeof payload.before==='string' && (payload.before || digest===hash(''))) {
           item.revisionGroup=hash(JSON.stringify([item.path,digest,payload.before]));
           item.sourceDigest=digest;
           item.heading=/^#{1,6}[ \t]+([^\r\n]{1,120})(?:\r?\n|$)/.exec(payload.before)?.[1].trim();

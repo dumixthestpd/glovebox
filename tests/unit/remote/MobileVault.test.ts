@@ -548,3 +548,41 @@ it('replays a Full edit on an unchanged passage only, with a final revocation ch
   expect((await run()).ok).toBe(false);
   expect(text).toBe('xyz\nmore');
 });
+
+describe('initialize empty Vault notes',()=>{
+  const payload={action:'replace',path:'Chapter.md',before:'',after:'## Chapter\n'+'a'.repeat(7601)};
+  const item={payload,vaultGrant:'current',uncertain:false,
+    digest:'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'};
+  function setup(initial=''){
+    const file={path:payload.path};
+    let text=initial;
+    const process=jest.fn(async(_:unknown,fn:(s:string)=>string)=>{text=fn(text);});
+    const device=new MobileVault({workspace:{getActiveFile:()=>file,getLeavesOfType:()=>[]},
+      vault:{getFileByPath:()=>file,read:async()=>text,process}} as unknown as App);
+    return {device,process,value:()=>text};
+  }
+  it('saves a live Full edit on the freshly read empty note',async()=>{
+    const {device,value}=setup();
+    const read=await device.call({action:'read',path:payload.path}) as {revision:string};
+    expect(await device.call({...payload,revision:read.revision},()=> 'full')).toMatchObject({status:'applied'});
+    expect(value()).toEqual(payload.after);
+  });
+  it('syncs a deferred empty-note edit once under its original grant',async()=>{
+    const {device,value,process}=setup();
+    expect((await device.applyDeferred(item,()=> 'current')).status).toBe('applied');
+    expect((await device.applyDeferred(item,()=> 'current')).status).toBe('conflict');
+    expect(process).toHaveBeenCalledTimes(1);
+    expect(value()).toEqual(payload.after);
+  });
+  it.each([' ', '\n','my own draft'])('leaves a changed original alone (%j)',async text=>{
+    const {device,process,value}=setup(text);
+    expect((await device.applyDeferred(item,()=> 'current')).status).toBe('conflict');
+    expect(process).not.toHaveBeenCalled();
+    expect(value()).toBe(text);
+  });
+  it('requires a current grant even for a blank file',async()=>{
+    const {device,process}=setup();
+    expect((await device.applyDeferred(item,()=> 'reissued')).status).toBe('blocked');
+    expect(process).not.toHaveBeenCalled();
+  });
+});

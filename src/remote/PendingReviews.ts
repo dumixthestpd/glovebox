@@ -59,10 +59,11 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   const count = () => {
     const live = liveReviews(app).length;
     const {current,awaiting}=groups();
-    const total = live + current.length;
+    const syncing=current.filter(eligible).length;
+    const total = live + current.length - syncing;
     badge.textContent = total ? String(total) : '';
-    button.classList.toggle('is-empty',!total && !awaiting.length);
-    button.setAttribute('aria-label',total+' pending Vault reviews, '+awaiting.length+' awaiting revision');
+    button.classList.toggle('is-empty',!total && !syncing && !awaiting.length);
+    button.setAttribute('aria-label',total+' pending Vault reviews, '+syncing+' waiting for sync, '+awaiting.length+' awaiting revision');
   };
   const changed = () => { count(); render?.(); };
   const unwatch = watchReviews(app,()=>{changed(); sync();});
@@ -305,8 +306,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       const edits = liveReviews(app);
       const previous = rows.scrollTop;
       rows.empty();
+      const syncing=current.filter(eligible).length;
       summary.textContent = status || (edits.length || current.length
-        ? edits.length + ' live · ' + current.length + ' pending' : awaiting.length ? 'No action needed.' : 'No pending changes.');
+        ? edits.length + ' live · ' + (current.length-syncing) + ' pending' + (syncing ? ' · '+syncing+' waiting for sync' : '') : awaiting.length ? 'No action needed.' : 'No pending changes.');
       for (const edit of edits) {
         const line = rows.createDiv({cls:'glovebox-review-entry'});
         const name = line.createDiv();
