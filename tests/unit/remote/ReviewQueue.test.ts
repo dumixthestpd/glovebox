@@ -80,3 +80,14 @@ it('distinguishes unrelated changes, conflicts and unchecked sources',async()=>{
   expect(reviewKind('intro\nblue now','blue')).toBe('Conflict');
   expect(reviewKind(undefined,'blue')).toBe('Needs checking');
 });
+
+it('offers the same direct actions in each row and in Accept all',async()=>{
+  const { directReview } = await import('@/remote/ReviewQueue');
+  const note={id:'a',action:'replace',path:'Homework.md',uncertain:false,created:1,batch:false};
+  expect(directReview(note,'Proposed edit')).toBe(true);
+  expect(directReview(note,'Conflict')).toBe(false);
+  expect(directReview({...note,uncertain:true})).toBe(false);
+  expect(directReview({...note,action:'deliver',path:'Notes/Exam.pdf',uncertain:true})).toBe(true);
+  expect(directReview({...note,action:'deliver',path:'Exam.pdf',uncertain:true})).toBe(false);
+  for (const action of ['move','trash','unknown']) expect(directReview({...note,action})).toBe(false);
+});

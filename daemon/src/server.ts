@@ -329,7 +329,10 @@ export class PocketCodexServer {
       const scope = mobileScope(this.options.vaultPath, clientId, undefined, vaultName);
       const reviews = new PendingReviews(path.dirname(scope.codexHome),clientId,vaultName);
       if (method === 'review.list') return reviews.list();
-      if (method === 'review.get') return reviews.get(id);
+      if (method === 'review.get') {
+        const {offset} = params as {offset?:number};
+        return offset === undefined ? reviews.get(id) : reviews.part(id,offset);
+      }
       if (method === 'review.feedback') {
         reviews.submitFeedback(id,(params as {feedback:Parameters<PendingReviews['submitFeedback']>[1]}).feedback);
         return {ok:true};
@@ -585,6 +588,9 @@ export class PocketCodexServer {
             this.sendEvent(host,'reviewsChanged',null);
             return result;
           };
+          // Large device-bound attachments use the resumable review download, including Full sync.
+          const encoded = (payload as {base64?:unknown})?.base64;
+          if (canQueue && typeof encoded==='string' && encoded.length>256*1024) return queue();
           if (canQueue && (host.deferReviews || host.reviews?.shouldQueueSource(args) || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
           // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
           const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);

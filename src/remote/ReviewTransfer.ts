@@ -1,0 +1,47 @@
+import type { PendingItem } from './pendingTypes';
+
+export type ReviewPart = {part:string;offset:number;total:number;sha256?:string};
+const maxBytes = 12 * 1024 * 1024;
+
+// Only for read operations and idempotent acknowledgement of a completed save.
+export async function retryReview<T>(send:()=>Promise<T>):Promise<T> {
+  for (let attempt=0; ;attempt++) {
+    try { return await send(); }
+    catch (error) {
+      if (attempt>=2 || !/connection .*lost|disconnected|timed out/i.test(String(error))) throw error;
+    }
+  }
+}
+
+export async function fetchReview(read:(offset:number)=>Promise<PendingItem | ReviewPart>,
+  progress?:(received:number,total:number)=>void):Promise<PendingItem> {
+  let offset=0;
+  let bytes:Uint8Array<ArrayBuffer> | undefined;
+  let hash:string | undefined;
+  for (;;) {
+    const block=await retryReview(()=>read(offset));
+    if (!('part' in block)) {
+      if (!offset) return block;
+      throw new Error('The pending review changed during download.');
+    }
+    if (block.offset!==offset || !Number.isSafeInteger(block.total) || block.total<=0 ||
+        block.total>maxBytes || (bytes && bytes.length!==block.total) ||
+        !block.part || block.part.length>262144) throw new Error('Invalid review block.');
+    if (!bytes) {
+      hash=block.sha256;
+      if (!hash || !/^[a-f0-9]{64}$/.test(hash)) throw new Error('Missing review digest.');
+      bytes=new Uint8Array(block.total);
+    }
+    const part=atob(block.part);
+    if (!part.length || offset+part.length>bytes.length) throw new Error('Incomplete review block.');
+    for (let i=0;i<part.length;i++) bytes[offset++]=part.charCodeAt(i);
+    progress?.(offset,bytes.length);
+    if (offset===bytes.length) {
+      const digest=await crypto.subtle.digest('SHA-256',bytes);
+      if (Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('')!==hash) {
+        throw new Error('Review integrity check failed. Refresh and try again.');
+      }
+      return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)) as PendingItem;
+    }
+  }
+}

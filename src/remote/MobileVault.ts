@@ -68,6 +68,15 @@ export class MobileVault {
 
   private revise?: (feedback:string, draft?:string, focus?:ReviewFocus)=>boolean;
 
+  // One explicit list action. This does not change the agent's Vault permission.
+  async acceptPending(item:PendingItem, allowed:()=>boolean) {
+    if (!allowed() || item.feedback || item.uncertain ||
+        !['replace','edit_file','mkdir'].includes(String(item.payload.action))) return {ok:false,status:'blocked'};
+    try {
+      return await this.reviewPending(item,undefined,()=>allowed()?'full':'read',undefined,true);
+    } catch { return {ok:false,status:'conflict'}; }
+  }
+
   async applyDeferred(item:PendingItem, current:()=>string|undefined) {
     const grant=item.vaultGrant;
     if (!grant || grant!==current() || item.uncertain) return {ok:false,status:'blocked'};
@@ -140,7 +149,7 @@ export class MobileVault {
     } finally { this.reviewReason=''; this.reviewingPending = false; this.revise = undefined; this.pendingId = undefined; }
   }
 
-  constructor(private app: App) {}
+  constructor(private app: App, private beforeAutomaticWrite?: (path:string)=>void) {}
 
   get vaultName(): string { return this.app.vault.getName(); }
 
@@ -159,6 +168,7 @@ export class MobileVault {
       try {
         await apply(replacement ?? '', () => {
           if (generation !== this.generation || permission() !== 'full') throw new Error('Vault access changed.');
+          this.beforeAutomaticWrite?.(target);
           attempted = true;
         });
         return {ok:true, status:'applied', path:target};

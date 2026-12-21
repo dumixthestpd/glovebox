@@ -110,3 +110,10 @@ export function deferredAction(item:PendingSummary, grant:string|undefined, save
   if (!grant || item.vaultGrant!==grant || item.uncertain || conflict) return 'manual';
   return saved ? 'ack' : 'apply';
 }
+
+export function directReview(item:PendingSummary, kind?:ReviewKind, warning?:string|null) {
+  if (item.feedback) return false;
+  if (item.action==='deliver') return (!item.uncertain && !warning) || item.path.includes('/');
+  if (item.uncertain || warning?.startsWith('Check previous save') || kind==='Conflict') return false;
+  return ['replace','edit_file','mkdir'].includes(item.action);
+}

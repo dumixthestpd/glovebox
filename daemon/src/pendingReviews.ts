@@ -4,6 +4,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, read
 import { join } from 'node:path';
 
 import type { FeedbackInput, FeedbackRecord, PendingItem, PendingSummary } from '../../src/remote/pendingTypes';
+import type { ReviewPart } from '../../src/remote/ReviewTransfer';
 import { privateDir } from './mobileWorkspace';
 
 const hash = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -57,7 +58,7 @@ export class PendingReviews {
     return join(this.folder, id);
   }
 
-  private read(id:string, full:boolean, archived=false) {
+  private withFile<T>(id:string, archived:boolean, run:(fd:number,size:number)=>T):T {
     let fd:number;
     try {
       fd=openSync(this.file(id)+(archived?'.archived':''), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -68,11 +69,37 @@ export class PendingReviews {
     try {
       const info = fstatSync(fd);
       if (!info.isFile() || info.nlink !== 1 || info.size > maxItem) throw new Error('Invalid review file.');
+      return run(fd,info.size);
+    } finally { closeSync(fd); }
+  }
+
+  private read(id:string, full:boolean, archived=false) {
+    return this.withFile(id,archived,fd=>{
       if (full) return readFileSync(fd,'utf8');
       const header = Buffer.alloc(headerLimit);
       const count = readSync(fd,header,0,headerLimit,0);
       return header.toString('utf8',0,count);
-    } finally { closeSync(fd); }
+    });
+  }
+
+  part(id:string, offset:number):PendingItem | ReviewPart {
+    const limit=192*1024;
+    if (!Number.isSafeInteger(offset) || offset<0 || offset%limit) throw new Error('Invalid review offset.');
+    return this.withFile(id,false,(fd,size)=>{
+      const header=Buffer.alloc(headerLimit);
+      const count=readSync(fd,header,0,header.length,0);
+      const start=header.subarray(0,count).indexOf(10)+1;
+      const total=size-start;
+      if (!start || offset>=total) throw new Error('Invalid review block.');
+      if (!offset) {
+        const data=readFileSync(fd).subarray(start);
+        if (data.length<=limit) return JSON.parse(data.toString('utf8')) as PendingItem;
+        return {offset,total,sha256:hash(data),part:data.subarray(0,limit).toString('base64')};
+      }
+      const bytes=Buffer.alloc(Math.min(total-offset,limit));
+      if (readSync(fd,bytes,0,bytes.length,start+offset)!==bytes.length) throw new Error('Incomplete review.');
+      return {offset,total,part:bytes.toString('base64')};
+    });
   }
 
   private summaries(archived:boolean): PendingSummary[] {

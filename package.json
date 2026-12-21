@@ -1,6 +1,6 @@
 {
   "name": "glovebox",
-  "version": "0.1.0-dev.32",
+  "version": "0.1.0-dev.33",
   "description": "An Obsidian workspace for reviewing agent edits and receiving files from a separate Codex host.",
   "main": "main.js",
   "engines": {

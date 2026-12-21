@@ -633,3 +633,21 @@ it.each(['draft', 'keep', 'merge', 'stale', 'revoked'])('reviews a selected repe
     expect(disk).toBe(decision==='draft'?'blue\ngreen':decision==='merge'?'blue\nmerged':decision==='stale'?'user edits':'blue\nblue');
   } finally {open.mockRestore();}
 });
+
+it('accepts individual Markdown rows and independent edits in order without a modal',async()=>{
+  const file={path:'Homework.md'};
+  let text='blue\nred';
+  const app={workspace:{getLeavesOfType:()=>[],getActiveFile:()=>file},vault:{
+    getFileByPath:()=>file,read:async()=>text,process:async(_:unknown,edit:(text:string)=>string)=>{text=edit(text);},
+  }} as unknown as App;
+  const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))).toString('hex');
+  const snapshots:string[]=[];
+  const accept=(before:string,after:string,allowed=true)=>new MobileVault(app,()=>snapshots.push(text)).acceptPending({
+    payload:{action:'replace',path:file.path,before,after},digest,uncertain:false},()=>allowed);
+  expect((await accept('blue','green')).status).toBe('applied');
+  expect((await accept('blue','wrong')).status).toBe('conflict');
+  expect((await accept('red','wrong',false)).ok).toBe(false);
+  expect((await accept('red','yellow')).status).toBe('applied');
+  expect(text).toBe('green\nyellow');
+  expect(snapshots).toEqual(['blue\nred','green\nred']);
+});

@@ -8,7 +8,8 @@ import { MobileVault } from './MobileVault';
 import { deferReviewKey, type FeedbackInput, type PendingItem, type PendingSummary, revisionContext } from './pendingTypes';
 import { getRemoteClient } from './registration';
 import { ReviewFeedback } from './ReviewFeedback';
-import { deferredAction, inspectReviews, ReviewGate, type ReviewKind, reviewPass, splitReviews } from './ReviewQueue';
+import { deferredAction, directReview, inspectReviews, ReviewGate, type ReviewKind, reviewPass, splitReviews } from './ReviewQueue';
+import { fetchReview, retryReview } from './ReviewTransfer';
 import type { VaultPermission } from './VaultAccess';
 
 const gates = new WeakMap<App,ReviewGate>();
@@ -76,6 +77,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   const unwatch = watchReviews(app,()=>{changed(); sync();});
   const grant=()=>!disposed && mode()==='full' && app.vault.getName()===vaultName ? chat?.grant?.() : undefined;
   const conflict=(id:string)=>app.loadLocalStorage('glovebox.conflict.'+id) as string|null;
+  const markSaving = (id:string)=>(path:string)=>app.saveLocalStorage('glovebox.conflict.'+id,'Check previous save · '+path);
   const pendingAction=(item:PendingSummary)=>deferredAction(item,grant(),
     app.loadLocalStorage('glovebox.saved.'+item.id)===true,!!conflict(item.id));
   const eligible=(item:PendingSummary)=>!awaitingRevision(item) && pendingAction(item)!=='manual';
@@ -128,7 +130,8 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       changed();
     });
   };
-  const get = (id:string) => client.rpc<PendingItem>('review.get',{vaultName,id});
+  const get = (id:string, report?:(received:number,total:number)=>void) =>
+    fetchReview(offset=>client.rpc('review.get',{vaultName,id,offset}),report);
   const feedbackQueue=new ReviewFeedback({
     read:localFeedback,
     save:(id,value)=>app.saveLocalStorage('glovebox.feedback.'+id,value ?? null),
@@ -145,7 +148,9 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     error:message,
   });
   const remove = async (id:string,applied=false) => {
-    await client.rpc('review.remove',{vaultName,id,applied});
+    const acknowledge = ()=>client.rpc('review.remove',{vaultName,id,applied});
+    if (applied) await retryReview(acknowledge);
+    else await acknowledge();
     ++request;
     app.saveLocalStorage('glovebox.revision.' + id, null);
     app.saveLocalStorage('glovebox.conflict.'+id,null);
@@ -166,25 +171,27 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   let waiting=false;
   const sync=()=>{
     const token=active();
-    if (!token || !groups().current.some(eligible)) return;
+    const saved = (item:PendingSummary)=>app.loadLocalStorage('glovebox.saved.'+item.id)===true;
+    const work = groups().current.filter(item=>saved(item) || eligible(item));
+    if (!work.length || disposed || doc.hidden || client.getState()!=='connected') return;
     if (gate.current || liveReviews(app).length) { waiting=true; return; }
     waiting=false;
     const task=gate.begin()!;
     const drain=async()=>{
-      for (const item of groups().current.filter(eligible)) {
-        if (active()!==token || !eligible(item)) break;
+      for (const item of work) {
         const receipt='glovebox.saved.'+item.id;
-        if (pendingAction(item)==='ack') {
+        if (saved(item)) {
           progress(task,'Confirming save · '+item.path);
           await remove(item.id,true);
           app.saveLocalStorage(receipt,null);
           continue;
         }
+        if (!token || active()!==token || !eligible(item)) continue;
         progress(task,'Syncing · '+item.path);
         const data=await get(item.id);
         if (active()!==token || data.vaultGrant!==token || !eligible(item)) break;
         const stillEligible=()=>queued.some(current=>current.id===item.id && eligible(current));
-        const result=await new MobileVault(app).applyDeferred(data,()=>stillEligible()?active():undefined);
+        const result=await new MobileVault(app,markSaving(item.id)).applyDeferred(data,()=>stillEligible()?active():undefined);
         if (result.status==='applied') {
           app.saveLocalStorage(receipt,true);
           await remove(item.id,true);
@@ -263,9 +270,11 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     const actions = root.createDiv({cls:'pocket-codex-review-tools'});
     const summary = actions.createDiv();
     const indicator=actions.createDiv({attr:{role:'status'}});
+    const acceptAll=actions.createEl('button',{text:'Accept all',cls:'mod-cta'});
     const pause=actions.createEl('button',{text:'Cancel loading'});
     pause.onclick=()=>{ if (gate.pause()) signal(); };
     const syncProgress=()=>{
+      acceptAll.disabled=!!gate.current;
       pause.hidden=!gate.current?.loading;
       indicator.textContent=gate.current?.label ?? '';
       indicator.hidden=!gate.current;
@@ -281,6 +290,70 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
     awaitingButton.onclick=()=>{showAwaiting=!showAwaiting;render?.();};
     const rows = root.createDiv({cls:'pocket-codex-review-rows'});
     const selected = new Map<string, PendingSummary>();
+    const targets = new Map<string,string>();
+    const canAccept = (item:PendingSummary) => !eligible(item) && !awaitingRevision(item) &&
+      !app.loadLocalStorage('glovebox.saved.'+item.id) &&
+      directReview(item,item.revisionGroup ? kinds.get(item.revisionGroup) : undefined,conflict(item.id));
+    const acceptGroup = (items:PendingSummary[]) => void exclusive(async task=>{
+      const openNow = ()=>gate.owns(task) && !disposed && !doc.hidden && root.isConnected &&
+        mode()!=='read' && app.vault.getName()===vaultName;
+      const frozen = items.map(item=>({item,target:targets.get(item.id)}));
+      let saved=0;
+      const failed:string[]=[];
+      for (const {item,target} of frozen) {
+        if (!openNow()) break;
+        const allowed = ()=>openNow() && groups().current.some(row=>row.id===item.id &&
+          row.path===item.path && row.action===item.action && canAccept(row));
+        if (!allowed()) continue;
+        const label=(saved+failed.length+1)+'/'+items.length+' · '+item.path;
+        const receipt='glovebox.saved.'+item.id;
+        try {
+          progress(task,'Loading '+label,true);
+          const data=await get(item.id,(n,total)=>{
+            if (!openNow()) throw new Error('Cancelled');
+            progress(task,'Downloading '+Math.round(100*n/total)+'% · '+label,true);
+          });
+          if (!allowed()) continue;
+          if (data.feedback || data.payload.action!==item.action ||
+              (item.action!=='deliver' && data.payload.path!==item.path)) throw new Error('Review changed.');
+          progress(task,'Saving '+label);
+          let result:string|undefined;
+          if (item.action==='deliver') {
+            const path = target ?? await deliveryTarget(app,item.path);
+            result = await acceptDelivery(app,item.path,path,data,allowed,
+              ()=>markSaving(item.id)(path));
+          } else {
+            result = (await new MobileVault(app,markSaving(item.id)).acceptPending(data,allowed)).status;
+          }
+          if (result!=='applied' && result!=='already_saved') {
+            if (result==='save_unconfirmed') app.saveLocalStorage('glovebox.conflict.'+item.id,'Check previous save');
+            if (item.revisionGroup && ['changed','conflict'].includes(result ?? '')) kinds.set(item.revisionGroup,'Conflict');
+            throw new Error(result==='save_unconfirmed'?'Check the previous save.':'Review the changed source.');
+          }
+          app.saveLocalStorage(receipt,true);
+          app.saveLocalStorage('glovebox.conflict.'+item.id,null);
+          selected.delete(item.id);
+          saved++;
+          changed();
+          progress(task,'Confirming save · '+label);
+          await remove(item.id,true);
+          app.saveLocalStorage(receipt,null);
+        } catch (error) {
+          if (app.loadLocalStorage(receipt)) {
+            new Notice('Saved locally. The Mac acknowledgement will retry on reconnect.');
+            break;
+          }
+          failed.push(error instanceof Error ? error.message : 'Review unavailable.');
+          if (client.getState()==='offline') break;
+        }
+      }
+      if (gate.owns(task)) {
+        const remaining=items.length-saved;
+        new Notice('Accepted '+saved+' of '+items.length+(remaining?' · '+remaining+' left for review. '+(failed[0] ?? ''):''));
+        refresh();
+      }
+    });
+    acceptAll.onclick=()=>acceptGroup(groups().current.filter(canAccept));
     const preview = actions.createEl('button',{text:'Preview selected', cls:'mod-cta'});
     preview.disabled = true;
     const update = () => {
@@ -338,6 +411,10 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
       history.textContent=(expanded?'Hide earlier drafts':'Earlier drafts')+' ('+earlier.length+')';
       const items=[...current,...(expanded?earlier:[]),...(showAwaiting?awaiting:[])];
       const edits = liveReviews(app);
+      const available = current.filter(canAccept).length;
+      acceptAll.hidden = mode()==='read' || !available;
+      acceptAll.textContent = 'Accept all ('+available+')';
+      acceptAll.title = 'Save eligible files and edits. Conflicts, moves and deletions stay pending.';
       const previous = rows.scrollTop;
       rows.empty();
       const syncing=current.filter(eligible).length;
@@ -407,50 +484,24 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
           }
           continue;
         }
-        const fixedPath = item.path.includes('/');
-        const needsCheck = item.uncertain || !!conflict(item.id);
-        if (item.action==='deliver' && !alreadySaved && !eligible(item) && !revised && mode()!=='read' &&
-            (!needsCheck || fixedPath)) {
+        if (!prior && canAccept(item) && mode()!=='read') {
           const accept = buttons.createEl('button',{text:'Accept',cls:'mod-cta'});
-          accept.disabled = true;
-          accept.dataset.checking = 'true';
-          const destination = name.createEl('small',{text:'Checking destination…'});
-          void deliveryTarget(app,item.path).then(target=>{
-            if (!accept.isConnected) return;
-            const exists = !!app.vault.getAbstractFileByPath(target);
-            destination.textContent = (exists ? 'Verify existing copy · ' : 'Save to ') + target;
-            if (exists && !fixedPath) return;
-            accept.title = exists ? 'Accept only if the files match exactly' : 'Save without preview';
-            delete accept.dataset.checking;
-            accept.disabled = !!gate.current;
-            accept.onclick = () => void exclusive(async task=>{
-              const allowed = () => gate.owns(task) && !disposed && !doc.hidden && root.isConnected &&
-                mode()!=='read' && app.vault.getName()===vaultName && (fixedPath || !conflict(item.id)) &&
-                !app.loadLocalStorage('glovebox.saved.'+item.id) && queued.some(row=>row.id===item.id &&
-                  row.action==='deliver' && row.path===item.path && (!row.uncertain || fixedPath) && !awaitingRevision(row));
-              progress(task,'Checking '+target);
-              accept.disabled = true;
-              accept.textContent = 'Checking…';
-              try {
-                const result = await acceptDelivery(app,item.path,target,await get(item.id),allowed,
-                  ()=>app.saveLocalStorage('glovebox.conflict.'+item.id,'Check previous save · '+target));
-                if (result==='save_unconfirmed') {
-                  changed();
-                  throw new Error('Save unconfirmed. Check '+target+' before retrying.');
-                }
-                const receipt = 'glovebox.saved.'+item.id;
-                app.saveLocalStorage(receipt,true);
-                app.saveLocalStorage('glovebox.conflict.'+item.id,null);
-                selected.delete(item.id);
-                changed();
-                await remove(item.id,true);
-                app.saveLocalStorage(receipt,null);
-                new Notice((result==='already_saved'?'Identical copy verified · ':'Saved on this device · ')+target);
-              } finally {
-                if (accept.isConnected) { accept.disabled=false; accept.textContent='Accept'; }
-              }
-            });
-          }).catch(()=>{ destination.textContent='Check destination · '+item.path; });
+          accept.onclick = ()=>acceptGroup([item]);
+          if (item.action==='deliver') {
+            accept.disabled=true;
+            accept.dataset.checking='true';
+            const destination=name.createEl('small',{text:'Checking destination…'});
+            void deliveryTarget(app,item.path).then(target=>{
+              if (!accept.isConnected) return;
+              targets.set(item.id,target);
+              const exists=!!app.vault.getAbstractFileByPath(target);
+              destination.textContent=(exists?'Verify existing copy · ':'Save to ')+target;
+              if (exists && !item.path.includes('/')) return;
+              delete accept.dataset.checking;
+              accept.disabled=!!gate.current;
+              accept.title=exists?'Accept only if the files match exactly':'Save without preview';
+            }).catch(()=>{destination.textContent='Check destination · '+item.path;});
+          }
         }
         if (!alreadySaved && mode()!=='read') buttons.createEl('button',{text:outdated?'Resolve conflict':'Review'}).onclick = () => void exclusive(async task => {
           const chatId=chat?.id();
