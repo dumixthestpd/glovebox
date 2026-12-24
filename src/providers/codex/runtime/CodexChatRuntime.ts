@@ -36,6 +36,7 @@ import {
   deriveCodexSessionsRootFromSessionPath,
   findCodexSessionFile,
 } from '../history/CodexHistoryStore';
+import { readSessionTools } from '../history/CodexSessionTools';
 import { findCodexModel, getDefaultCodexModel } from '../models';
 import { toCodexRuntimeModelId } from '../modelSelection';
 import { encodeCodexTurn } from '../prompt/encodeCodexTurn';
@@ -406,9 +407,23 @@ export class CodexChatRuntime implements ChatRuntime {
       let threadPath: string | null = null;
       let threadTargetPath: string | null = null;
       let completedPendingFork = false;
-      const isLegacyWorkspaceDependencyThread = (
-        this.pendingFork !== null || existingThreadId !== null
-      ) && (
+      const sourceId = this.pendingFork?.sessionId ?? existingThreadId;
+      // Mobile session snapshots can lose both flags on reconnect. Recover
+      // them from the bound project before adding any legacy instructions.
+      let registrationKnown = true;
+      if (sourceId && this.deviceBridge?.codexHome && (
+        !this.deviceTools || (this.workspaceDependencyToolVersion ?? 0) < CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION
+      )) {
+        const tools = await readSessionTools(this.deviceBridge.codexHome, sourceId);
+        registrationKnown = tools !== undefined;
+        if (tools) {
+          this.deviceTools = tools.has('mobile_read') && tools.has('mobile_replace');
+          this.workspaceDependencyToolVersion = tools.has(
+            CODEX_WORKSPACE_DEPENDENCY_TOOL_NAMESPACE + '.' + CODEX_WORKSPACE_DEPENDENCY_TOOL_NAME,
+          ) ? CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION : null;
+        }
+      }
+      const isLegacyWorkspaceDependencyThread = registrationKnown && sourceId !== null && (
         this.workspaceDependencyToolVersion === null
         || this.workspaceDependencyToolVersion < CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION
       );
@@ -428,11 +443,13 @@ export class CodexChatRuntime implements ChatRuntime {
         && !this.legacyWorkspaceDependencyNoticeKeys.has(legacyNoticeKey)
       ) {
         this.legacyWorkspaceDependencyNoticeKeys.add(legacyNoticeKey);
-        yield { type: 'notice', level: 'warning', content: LEGACY_WORKSPACE_DEPENDENCY_NOTICE };
+        yield this.deviceBridge
+          ? { type: 'notice', level: 'info', content: 'This chat lacks load_workspace_dependencies. Only skills that require it need a new chat.' }
+          : { type: 'notice', level: 'warning', content: LEGACY_WORKSPACE_DEPENDENCY_NOTICE };
       }
 
-      if (this.mobileVault && !this.deviceTools && legacyNoticeKey && (this.pendingFork || this.loadedThreadId !== existingThreadId)) {
-        yield { type: 'notice', level: 'info', content: 'Device editing is unverified for this older conversation. Open a new Glovebox chat if the note tools are unavailable.' };
+      if (registrationKnown && this.mobileVault && !this.deviceTools && legacyNoticeKey && (this.pendingFork || this.loadedThreadId !== existingThreadId)) {
+        yield { type: 'notice', level: 'info', content: 'This chat lacks the full set of Vault editing tools. Open a new Glovebox chat to edit notes.' };
       }
       if (this.pendingFork) {
         // Pending fork: fork the source thread, optionally roll back, then start a turn

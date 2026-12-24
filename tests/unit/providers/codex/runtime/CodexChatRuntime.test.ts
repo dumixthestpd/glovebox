@@ -1056,6 +1056,83 @@ describe('CodexChatRuntime', () => {
       expect(resumeCall).toBeUndefined();
     });
 
+    describe('mobile thread registration on resume', () => {
+      const id = 'thread-device';
+      const tools = [
+        { type: 'namespace', name: 'codex_app', tools: [{ type: 'function', name: 'load_workspace_dependencies' }] },
+        { type: 'function', name: 'mobile_read' },
+        { type: 'function', name: 'mobile_replace' },
+      ];
+      let home: string;
+      let file: string;
+
+      beforeEach(() => {
+        home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'glovebox-tools-')));
+        const dir = path.join(home, 'sessions', '2026', '12', '24');
+        fs.mkdirSync(dir, { recursive: true });
+        file = path.join(dir, 'rollout-2026-12-24T16-41-31-' + id + '.jsonl');
+        runtime.setMobileVaultHandler(jest.fn(), { workspace: home, codexHome: home, attach: jest.fn() });
+        setupDefaultRequestMock(id);
+      });
+
+      afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+      function writeHeader(dynamicTools: unknown[], threadId = id) {
+        const payload = { id: threadId, dynamic_tools: dynamicTools };
+        fs.writeFileSync(file, JSON.stringify({ type: 'session_meta', payload }) + '\n' + 'x'.repeat(300_000));
+      }
+
+      async function resume() {
+        runtime.syncConversationState({ sessionId: id, providerState: { threadId: id } });
+        const chunks = await collectChunks(runtime.query(createTurn('read the note')));
+        expect(chunks.filter(c => c.type === 'error')).toEqual([]);
+        const state = runtime.buildSessionUpdates({ conversation: null, sessionInvalidated: false }).updates.providerState;
+        return { state, notices: chunks.filter(c => c.type === 'notice') };
+      }
+
+      it('recovers both flags before building instructions, even on a second sparse sync', async () => {
+        writeHeader(tools);
+        for (let turn = 0; turn < 2; turn++) {
+          const { state, notices } = await resume();
+          expect(notices).toEqual([]);
+          expect(state).toMatchObject({ deviceTools: true, workspaceDependencyToolVersion: 1 });
+        }
+        expect(findCall('thread/start')).toBeUndefined();
+        expect(findCall('thread/resume')[1].baseInstructions).not.toContain('predates Pocket Codex');
+      });
+
+      it('keeps the dependency limitation separate from working device tools', async () => {
+        writeHeader(tools.slice(1));
+        const { state, notices } = await resume();
+        expect(state).toMatchObject({ deviceTools: true });
+        expect(state?.workspaceDependencyToolVersion).toBeUndefined();
+        expect(notices).toHaveLength(1);
+        expect(findCall('thread/resume')[1].baseInstructions).toContain('load_workspace_dependencies');
+      });
+
+      it('does not infer editing from a read tool alone', async () => {
+        writeHeader(tools.slice(0, 2));
+        const { state, notices } = await resume();
+        expect(state).toMatchObject({ workspaceDependencyToolVersion: 1 });
+        expect(state?.deviceTools).toBeUndefined();
+        expect(notices).toHaveLength(1);
+      });
+
+      it.each(['mismatched', 'truncated', 'unknown format', 'missing'])(
+        'avoids a false blocker for a %s header',
+        async kind => {
+          if (kind === 'mismatched') writeHeader(tools, 'unrelated');
+          if (kind === 'truncated') fs.writeFileSync(file, '{"type":"session_meta"');
+          if (kind === 'unknown format') writeHeader([{ name: 'future_tool' }]);
+          const { state, notices } = await resume();
+          expect(state?.workspaceDependencyToolVersion).toBeUndefined();
+          expect(state?.deviceTools).toBeUndefined();
+          expect(notices).toEqual([]);
+          expect(findCall('thread/resume')[1].baseInstructions).not.toContain('predates Pocket Codex');
+        },
+      );
+    });
+
     it('preserves a legacy thread and surfaces its dynamic-tool limitation', async () => {
       const workspaceRuntime = createTestWorkspaceRuntime();
       useTestWorkspaceRuntime(workspaceRuntime);
