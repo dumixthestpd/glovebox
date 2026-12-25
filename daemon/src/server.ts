@@ -612,11 +612,10 @@ export class PocketCodexServer {
           if (canQueue && (payload as {patch?:unknown})?.patch && Buffer.byteLength(JSON.stringify(payload))>256*1024) return queue();
           if (canQueue && typeof encoded==='string' && encoded.length>256*1024) return queue();
           if (canQueue && (host.deferReviews || host.reviews?.shouldQueueSource(args) || !owner || owner.readyState !== owner.OPEN || owner !== host.ownerSocket)) return queue();
-          // Older clients hide dynamic tool cards. Surface the handoff without echoing note data.
-          const review = ['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action);
-          if (review || args.action === 'read') {
-            const step = review ? 'Sending proposal to Obsidian' : 'Reading the device note';
-            this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_' + step + '…_\n\n' } });
+          // Surface handoffs that can require a decision. Routine reads should
+          // never inject status paragraphs into the assistant's Markdown.
+          if (['replace', 'edit_file', 'deliver', 'install_mcp', 'move', 'trash', 'mkdir'].includes(args.action)) {
+            this.emit(host, { k: 'chunk', chunk: { type: 'text', content: '\n\n_Sending proposal to Obsidian…_\n\n' } });
           }
           const result = await this.bridgeCallback(host, 'mobileVault', canQueue ? { ...(payload as object), canDefer:true, vaultGrant:host.vaultGrant } : payload);
           if (canQueue && (!result || (result as {status?:string}).status === 'defer')) return queue(!result);

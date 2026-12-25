@@ -1059,7 +1059,6 @@ describe('StreamController - Text Content', () => {
 
     it('should not create duplicate intervals on multiple showThinkingIndicator calls', () => {
       deps.state.responseStartTime = performance.now();
-      const clearIntervalSpy = jest.spyOn(global, 'clearInterval');
 
       controller.showThinkingIndicator();
       jest.advanceTimersByTime(500);
@@ -1070,9 +1069,8 @@ describe('StreamController - Text Content', () => {
       jest.advanceTimersByTime(500);
 
       // Should still have the same interval (no new one created since element exists)
+      expect(firstInterval).not.toBeNull();
       expect(deps.state.flavorTimerInterval).toBe(firstInterval);
-
-      clearIntervalSpy.mockRestore();
     });
   });
 

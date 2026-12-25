@@ -70,6 +70,7 @@ export class CodexNotificationRouter {
   private streamedAssistantTurnText = '';
   private currentAssistantSegmentId: string | undefined;
   private currentAssistantSegmentText = '';
+  private interleavedImages?: StreamChunk[];
   private rawStartedCallIds = new Set<string>();
   private rawToolNamesByCallId = new Map<string, string>();
   private rawToolInputsByCallId = new Map<string, Record<string, unknown>>();
@@ -89,10 +90,12 @@ export class CodexNotificationRouter {
 
   private resetAssistantTextTracking(): void {
     this.streamedAssistantTurnText = '';
+    this.interleavedImages = undefined;
     this.resetAssistantSegmentText();
   }
 
   private resetAssistantSegmentText(): void {
+    this.flushInterleavedImages();
     this.currentAssistantSegmentId = undefined;
     this.currentAssistantSegmentText = '';
   }
@@ -102,6 +105,7 @@ export class CodexNotificationRouter {
       return;
     }
 
+    this.flushInterleavedImages();
     this.currentAssistantSegmentId = itemId;
     this.currentAssistantSegmentText = '';
   }
@@ -227,6 +231,7 @@ export class CodexNotificationRouter {
   private onAgentMessageDelta(params: AgentMessageDeltaNotification): void {
     this.agentMessageDeltaIds.add(params.itemId);
     this.appendAssistantText(params.delta, params.itemId);
+    if (params.delta) this.interleavedImages ??= [];
     this.emit({ type: 'text', content: params.delta });
   }
 
@@ -709,18 +714,36 @@ export class CodexNotificationRouter {
 
   // -- imageView --------------------------------------------------------------
 
+  // Image previews can arrive between deltas of a single sentence. A tool
+  // card closes the client's Markdown block, so hold only those cards.
+  private flushInterleavedImages(): void {
+    const pending = this.interleavedImages;
+    this.interleavedImages = undefined;
+    if (pending) for (const chunk of pending) this.emit(chunk);
+  }
+
   private emitToolUseFromImageView(item: ImageViewItem): void {
-    this.resetAssistantSegmentText();
-    this.emit({
+    const chunk: StreamChunk = {
       type: 'tool_use',
       id: item.id,
       name: normalizeCodexToolName('view_image'),
       input: normalizeCodexToolInput('view_image', { path: item.path }),
-    });
+    };
+    if (this.interleavedImages) {
+      this.interleavedImages.push(chunk);
+      return;
+    }
+    this.resetAssistantSegmentText();
+    this.emit(chunk);
   }
 
   private emitToolResultFromImageView(item: ImageViewItem): void {
-    this.emit({ type: 'tool_result', id: item.id, content: item.path, isError: false });
+    const result: StreamChunk = { type: 'tool_result', id: item.id, content: item.path, isError: false };
+    if (this.interleavedImages?.some(c => c.type === 'tool_use' && c.id === item.id)) {
+      this.interleavedImages.push(result);
+    } else {
+      this.emit(result);
+    }
   }
 
   // -- webSearch --------------------------------------------------------------
@@ -859,6 +882,7 @@ export class CodexNotificationRouter {
       return;
     }
 
+    this.flushInterleavedImages();
     this.emit({
       type: 'user_message_start',
       itemId: item.id,
@@ -881,6 +905,7 @@ export class CodexNotificationRouter {
       this.emitAgentMessageBoundary(item);
     }
 
+    if (this.currentAssistantSegmentId === item.id) this.flushInterleavedImages();
     if (this.agentMessageDeltaIds.has(item.id) || !item.text) {
       return;
     }
@@ -944,6 +969,7 @@ export class CodexNotificationRouter {
   }
 
   private onTurnCompleted(params: TurnCompletedNotification): void {
+    this.flushInterleavedImages();
     const turn = params.turn;
 
     if (turn.status === 'failed' && turn.error) {
@@ -963,6 +989,7 @@ export class CodexNotificationRouter {
 
   private onError(params: ErrorNotification): void {
     if (params.willRetry) return;
+    this.flushInterleavedImages();
     this.emit({ type: 'error', content: params.error.message });
   }
 }

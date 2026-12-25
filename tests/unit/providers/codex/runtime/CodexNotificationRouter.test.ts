@@ -834,6 +834,55 @@ describe('CodexNotificationRouter', () => {
   });
 
   describe('imageView tool', () => {
+    const message = { type: 'agentMessage', phase: 'commentary', id: 'm', text: '' };
+    const image = { type: 'imageView', id: 'page', path: '/tmp/page.png' };
+    const delta = (text: string) => router.handleNotification('item/agentMessage/delta', {
+      itemId: message.id, delta: text,
+    });
+
+    it('keeps one live paragraph when four image previews arrive between text deltas', () => {
+      const pieces = ['I found', ' the example.', ' I', '’ll use', ' four figures.'];
+      router.handleNotification('item/started', { item: message });
+      pieces.forEach((piece, index) => {
+        delta(piece);
+        expect(chunks.at(-1)).toEqual({ type: 'text', content: piece });
+        if (index === pieces.length - 1) return;
+        const item = { ...image, id: 'page' + index };
+        router.handleNotification('item/started', { item });
+        router.handleNotification('item/completed', { item });
+      });
+      router.handleNotification('item/completed', { item: { ...message, text: pieces.join('') } });
+      router.handleNotification('rawResponseItem/completed', {
+        item: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: pieces.join('') }] },
+      });
+      expect(chunks.slice(1, 6)).toEqual(pieces.map(content => ({ type: 'text', content })));
+      expect(chunks.slice(6)).toMatchObject([0, 1, 2, 3].flatMap(index => [
+        { type: 'tool_use', id: 'page' + index },
+        { type: 'tool_result', id: 'page' + index },
+      ]));
+    });
+
+    it('emits an unfinished preview before the next message and handles a late result once', () => {
+      router.handleNotification('item/started', { item: message });
+      delta('First');
+      router.handleNotification('item/started', { item: image });
+      expect(chunks.at(-1)?.type).toBe('text');
+      router.handleNotification('item/started', { item: { ...message, id: 'next' } });
+      router.handleNotification('item/completed', { item: image });
+      expect(chunks.map(c => c.type)).toEqual([
+        'assistant_message_start', 'text', 'tool_use', 'assistant_message_start', 'tool_result',
+      ]);
+    });
+
+    it('flushes previews on turn completion when message completion is missing', () => {
+      delta('Text');
+      router.handleNotification('item/started', { item: image });
+      router.handleNotification('item/completed', { item: image });
+      expect(chunks).toHaveLength(1);
+      router.handleNotification('turn/completed', { turn: { id: 'turn', status: 'completed' } });
+      expect(chunks.map(c => c.type)).toEqual(['text', 'tool_use', 'tool_result', 'done']);
+    });
+
     it('maps imageView item/started to tool_use chunk', () => {
       router.handleNotification('item/started', {
         item: {
