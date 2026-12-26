@@ -8,7 +8,10 @@ export function insertTranscript(input: HTMLTextAreaElement, text: string, posit
   const unchanged = input.value === position.value;
   const end = unchanged ? position.end : input.value.length;
   const transcript = text.trim();
-  const separator = !unchanged && input.value && !input.value.endsWith('\n') ? '\n' : '';
+  let separator = '';
+  if (!unchanged && input.value && !input.value.endsWith('\n')) separator = '\n';
+  else if (unchanged && end === input.value.length && /[a-z0-9.,!?:;)]$/i.test(input.value)
+    && /^[a-z0-9]/i.test(transcript)) separator = ' ';
   input.setRangeText(separator + transcript, end, end, 'end');
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }

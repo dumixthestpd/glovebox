@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 
+import { voiceTimeoutMs } from '../../src/remote/voiceProtocol';
+
 // 16 kHz, mono, signed 16-bit PCM. The host never decodes uploaded containers.
 export function decodeAudio(value: unknown) {
   if (typeof value !== 'string' || value.length > 5120000) throw new Error('Voice clip is too long.');
@@ -26,24 +28,32 @@ with contextlib.redirect_stdout(sys.stderr):
     from mlx_audio.stt import load
     mx.set_cache_limit(64 * 1024**2)
     model = load(str(model_dir))
-    token_budget = max(350, round(len(audio) / 16000 * 20))
-    result = model.generate(audio, chunk_duration=120, max_tokens=token_budget, repetition_penalty=1.08)
+    token_budget = max(350, round(min(len(audio) / 16000, 1200) * 20))
+    result = model.generate(audio, chunk_duration=1200, max_tokens=token_budget, repetition_penalty=1.08)
 print(result.text.strip())
 `;
 
 let busy = false;
 
+// Older mobile clients send a short clip in one message.
 export async function transcribe(value: unknown) {
+  return transcribePcm(decodeAudio(value));
+}
+
+export async function transcribePcm(pcm: Buffer) {
   if (busy) throw new Error('Mac is already transcribing. Try again shortly.');
-  const pcm = decodeAudio(value);
   const model = process.env.GLOVEBOX_QWEN_MODEL;
   if (!model) throw new Error('Configure a local Qwen3-ASR model on the Mac.');
+  const timeout = voiceTimeoutMs(pcm.length);
   busy = true;
   try {
     return await new Promise<{ text: string }>((resolve, reject) => {
       const child = spawn(process.env.GLOVEBOX_VOICE_PYTHON || 'python3', ['-I', '-c', recognize], {
-        cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'], timeout: 90000, killSignal: 'SIGKILL',
-        env: { HOME: homedir(), PATH: process.env.PATH, GLOVEBOX_QWEN_MODEL: model, HF_HUB_OFFLINE: '1', OMP_NUM_THREADS: '3' },
+        cwd: homedir(), stdio: ['pipe', 'pipe', 'ignore'], timeout, killSignal: 'SIGKILL',
+        env: {
+          HOME: homedir(), PATH: process.env.PATH, GLOVEBOX_QWEN_MODEL: model,
+          GLOVEBOX_VOICE_TIMEOUT_SECONDS: String(timeout / 1000), HF_HUB_OFFLINE: '1', OMP_NUM_THREADS: '3',
+        },
       });
       let text = '';
       child.stdout.setEncoding('utf8');

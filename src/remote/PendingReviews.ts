@@ -9,7 +9,7 @@ import { deferReviewKey, type FeedbackInput, type PendingItem, type PendingSumma
 import { getRemoteClient } from './registration';
 import { ReviewFeedback } from './ReviewFeedback';
 import { deferredAction, directReview, inspectReviews, ReviewGate, type ReviewKind, reviewPass, splitReviews } from './ReviewQueue';
-import { fetchReview, retryReview } from './ReviewTransfer';
+import { fetchReview, retryTransfer } from './ReviewTransfer';
 import { isText } from './textPatch';
 import type { VaultPermission } from './VaultAccess';
 
@@ -151,7 +151,7 @@ export function mountPendingReviews(app: App, row: HTMLElement, mode:VaultPermis
   });
   const remove = async (id:string,applied=false) => {
     const acknowledge = ()=>client.rpc('review.remove',{vaultName,id,applied});
-    if (applied) await retryReview(acknowledge);
+    if (applied) await retryTransfer(acknowledge);
     else await acknowledge();
     ++request;
     cache.item=undefined;

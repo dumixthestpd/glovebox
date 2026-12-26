@@ -23,6 +23,7 @@ import { version as DAEMON_VERSION } from '../../manifest.json';
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
 import { transcribe } from './dictation';
+import { VoiceUploads } from './voiceUpload';
 import { accessSocket, startProof } from './access';
 import { prepareDelivery, stageDeviceFile } from './delivery';
 import { receiveRead } from './receiveRead';
@@ -123,6 +124,7 @@ export class PocketCodexServer {
   private nextCallbackId = 1;
   private gcTimer: NodeJS.Timeout | null = null;
   private readonly hostManagement: HostManagement;
+  private readonly voiceUploads = new VoiceUploads();
   private readonly installers = new WeakMap<WebSocket, HostManagement>();
 
   private installer(socket: WebSocket) {
@@ -505,8 +507,14 @@ export class PocketCodexServer {
         if (!clientId) throw new Error('Paired device required.');
         return this.installer(socket).commitInstall(options.token, clientId);
       }
-      case 'voice.transcribe':
-        return transcribe((params as { data?: unknown })?.data);
+      case 'voice.upload':
+      case 'voice.transcribe': {
+        const client = socketMeta.get(socket)?.clientId;
+        if (!client) throw new Error('Paired device required.');
+        if (method === 'voice.upload') return this.voiceUploads.upload(client, params);
+        if (params && typeof params === 'object' && 'data' in params) return transcribe(params.data);
+        return this.voiceUploads.finish(client, params);
+      }
       case 'codex.catalog': {
         const options = params == null ? {} : params as { refresh?: unknown };
         if (typeof options !== 'object'

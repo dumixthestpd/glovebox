@@ -3,12 +3,13 @@ import type { PendingItem } from './pendingTypes';
 export type ReviewPart = {part:string;offset:number;total:number;sha256?:string};
 const maxBytes = 12 * 1024 * 1024;
 
-// Only for read operations and idempotent acknowledgement of a completed save.
-export async function retryReview<T>(send:()=>Promise<T>):Promise<T> {
+// Only retry reads and operations that safely acknowledge duplicate requests.
+export async function retryTransfer<T>(send:()=>Promise<T>):Promise<T> {
   for (let attempt=0; ;attempt++) {
     try { return await send(); }
     catch (error) {
-      if (attempt>=2 || !/connection .*lost|disconnected|timed out/i.test(String(error))) throw error;
+      // A provider failure or an exhausted connection budget requires a manual retry.
+      if (attempt>=2 || !/connection .*lost|disconnected|remote call .*timed out/i.test(String(error))) throw error;
     }
   }
 }
@@ -19,7 +20,7 @@ export async function fetchReview(read:(offset:number)=>Promise<PendingItem | Re
   let bytes:Uint8Array<ArrayBuffer> | undefined;
   let hash:string | undefined;
   for (;;) {
-    const block=await retryReview(()=>read(offset));
+    const block=await retryTransfer(()=>read(offset));
     if (!('part' in block)) {
       if (!offset) return block;
       throw new Error('The pending review changed during download.');

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { PendingReviews } from '../../../daemon/src/pendingReviews';
-import { fetchReview, retryReview } from '../../../src/remote/ReviewTransfer';
+import { fetchReview, retryTransfer } from '../../../src/remote/ReviewTransfer';
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(),'review-transfer-')));
 afterAll(()=>rmSync(dir,{recursive:true,force:true}));
@@ -42,10 +42,10 @@ test('old daemons and small text reviews work without a transfer wrapper',async(
 });
 test('bounds transport retries, and never retries a rejected request',async()=>{
   const rpc=jest.fn().mockRejectedValue(new Error('Mac disconnected before sending the request.'));
-  await expect(retryReview(rpc)).rejects.toThrow();
+  await expect(retryTransfer(rpc)).rejects.toThrow();
   expect(rpc).toHaveBeenCalledTimes(3);
   const denied=jest.fn().mockRejectedValue(new Error('no longer pending'));
-  await expect(retryReview(denied)).rejects.toThrow();
+  await expect(retryTransfer(denied)).rejects.toThrow();
   expect(denied).toHaveBeenCalledTimes(1);
 });
 

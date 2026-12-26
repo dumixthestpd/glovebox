@@ -9,8 +9,10 @@ it('keeps a background disposal across a long outage and forgets it after acknow
   connect();
   expect(rpc).toHaveBeenCalledWith('runtime.dispose', { runtimeId: 'active', sessionGrant: 'token' });
   await Promise.resolve();
+  client.close();
   connect();
   expect(rpc).toHaveBeenCalledTimes(1);
+  client.close();
 });
 
 it('never forwards queued disposal tokens to a different host', () => {
@@ -21,4 +23,5 @@ it('never forwards queued disposal tokens to a different host', () => {
   client.configure({ url: 'ws://second' });
   client['handleMessage'](JSON.stringify({ t: 'hello.ok' }));
   expect(rpc).not.toHaveBeenCalled();
+  client.close();
 });

@@ -3,18 +3,7 @@ import { type App, Notice, setIcon } from 'obsidian';
 import { getRemoteClient } from './registration';
 import { insertTranscript, transcriptPosition } from './transcript';
 import { type Clip, clipStore, showClips } from './VoiceClips';
-import { decodeRecording, partSeconds, recognizeParts, recordingLabel, resumeTranscript } from './voiceParts';
-
-function pcm(samples:Float32Array) {
-  const bytes = new Uint8Array(samples.length * 2);
-  const data = new DataView(bytes.buffer);
-  for (let i = 0; i < samples.length; ++i) {
-    data.setInt16(2 * i, Math.max(-32768, Math.min(32767, Math.round(samples[i] * 32768))), true);
-  }
-  let raw = '';
-  for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(raw);
-}
+import { decodeRecording, recordingLabel, sendRecording } from './voiceRecording';
 
 let active: (() => void) | undefined;
 
@@ -61,7 +50,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
   const run = async (clip: Clip, id: number) => {
     if (id !== generation) return;
     button.disabled = true;
-    button.setText('Transcribing…');
+    button.setText('Preparing…');
     const check = () => {
       if (id !== generation || !input.isConnected) throw new Error('Draft changed.');
     };
@@ -71,21 +60,11 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
         insertTranscript(input,clip.parts.join(' '),position);
         return;
       }
-      const parts = await decodeRecording(new Blob([clip.bytes],{type:clip.type}));
+      const samples = await decodeRecording(new Blob([clip.bytes],{type:clip.type}));
       check();
-      const saved = resumeTranscript(clip);
-      const text = await recognizeParts(parts,saved,async (part,index)=>{
-        check();
-        if (parts.length > 1) button.setText('Transcribing ' + (index+1) + '/' + parts.length);
-        const result = await getRemoteClient().rpc<{text:string}>('voice.transcribe',{data:pcm(part)});
-        check();
-        return result.text;
-      },async()=>{
-        clip.parts = saved;
-        clip.partSeconds = partSeconds;
-        await store.put(clip);
-      });
+      const text = await sendRecording(samples, getRemoteClient(), check, label => button.setText(label));
       check();
+      clip.parts = [text];
       clip.completed = Date.now();
       await store.put(clip);
       check();

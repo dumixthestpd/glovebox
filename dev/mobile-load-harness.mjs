@@ -12,8 +12,8 @@
  *    `global`, `setImmediate`, `__dirname`, `__filename`) are shadowed to
  *    `undefined` on the mobile pass, except `process`, which is pre-seeded
  *    with the same compatibility shim that the plugin installs on iOS.
- *  - `require('obsidian')` returns an inline mock; `electron`/`@codemirror/*`
- *    return stubs; every Node builtin throws `MOBILE-VIOLATION: ...`.
+ *  - Obsidian and Electron are mocked. Editor modules use the project dependencies.
+ *    Node builtins requested by the mobile plugin throw `MOBILE-VIOLATION: ...`.
  *    A *caught* violation (the lazy requireNodeModule pattern) is recorded as
  *    informational; an *uncaught* one fails the run with an attributed stack.
  *  - Stack lines are mapped back to source modules using esbuild's
@@ -501,58 +501,20 @@ function createFakeApp({ withBasePath }) {
 
 // --- Require factories ----------------------------------------------------------
 
-// Obsidian (desktop AND mobile) provides real @codemirror modules to plugins;
-// several eager chat/inline-edit modules call define()/subclass WidgetType at
-// module scope, so the stub must be structurally plausible, not just {}.
-function createCodemirrorStub(name) {
-  if (name === '@codemirror/state') {
-    return {
-      StateEffect: {
-        define: () => ({ of: (value) => ({ value }) }),
-        appendConfig: { of: (value) => ({ value }) },
-      },
-      StateField: { define: (spec) => ({ __stateField: true, spec }) },
-      RangeSetBuilder: class RangeSetBuilder {
-        add() {}
-        finish() { return { __rangeSet: true }; }
-      },
-      Annotation: { define: () => ({ of: (value) => ({ value }) }) },
-      EditorState: class EditorState {},
-      EditorSelection: { cursor: () => ({}), range: () => ({}) },
-      Text: class Text {},
-    };
-  }
-  if (name === '@codemirror/view') {
-    return {
-      Decoration: {
-        none: { __emptyDecorationSet: true },
-        mark: () => ({}),
-        widget: () => ({}),
-        line: () => ({}),
-        set: () => ({ __decorationSet: true }),
-      },
-      EditorView: Object.assign(class EditorView {}, {
-        decorations: { from: () => ({}) },
-        theme: () => [],
-        baseTheme: () => [],
-        updateListener: { of: () => ({}) },
-      }),
-      WidgetType: class WidgetType {},
-      ViewPlugin: { fromClass: () => ({}), define: () => ({}) },
-      keymap: { of: () => ({}) },
-    };
-  }
-  return {};
-}
+// Use the installed editor packages for the modules supplied by Obsidian.
+// The merge extension initializes real Facets and StateFields at import time.
+const editorPackages = new Set([
+  '@codemirror/autocomplete', '@codemirror/collab', '@codemirror/commands',
+  '@codemirror/language', '@codemirror/lint', '@codemirror/search',
+  '@codemirror/state', '@codemirror/view', '@lezer/common', '@lezer/highlight', '@lezer/lr',
+]);
 
 function makeRequire({ platformKind, obsidianMock, attempts }) {
-  const stubCache = new Map();
+  const electron = {};
   return function harnessRequire(name) {
     if (name === 'obsidian') return obsidianMock;
-    if (name === 'electron' || name.startsWith('@codemirror/') || name.startsWith('@lezer/')) {
-      if (!stubCache.has(name)) stubCache.set(name, createCodemirrorStub(name));
-      return stubCache.get(name);
-    }
+    if (name === 'electron') return electron;
+    if (editorPackages.has(name)) return realRequire(name);
     if (isNodeBuiltin(name)) {
       if (platformKind === 'desktop') return realRequire(name);
       const err = new Error(`MOBILE-VIOLATION: require('${name}')`);

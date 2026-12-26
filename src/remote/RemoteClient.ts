@@ -14,6 +14,7 @@ import {
   type QueryEvent,
   type ServerMessage,
 } from './protocol';
+import { voiceTimeoutMs } from './voiceProtocol';
 
 export interface RemoteClientConfig {
   url: string;
@@ -46,6 +47,18 @@ const RPC_TIMEOUT_MS = 120_000;
 // Deadline for a health probe on an established socket.
 const CONNECT_TIMEOUT_MS = 12_000;
 const CLIENT_ID_STORAGE_KEY = 'claudian-praetor.remoteClientId';
+
+function rpcTimeoutMs(method: string, params: unknown) {
+  switch (method) {
+    case 'host.mcp.install.commit': return 330_000;
+    case 'codex.catalog':
+    case 'voice.upload': return 20_000;
+    case 'voice.transcribe': return voiceTimeoutMs((params as {total?:unknown} | null)?.total) + 15_000;
+    case 'runtime.attach': return 8_000;
+    case 'daemon.status': return CONNECT_TIMEOUT_MS;
+    default: return RPC_TIMEOUT_MS;
+  }
+}
 
 function getPersistentClientId(): string {
   if (typeof window === 'undefined') return generateId('client');
@@ -202,7 +215,7 @@ export class RemoteClient {
           this.handleDisconnect();
         }
         reject(new Error(`Remote call ${method} timed out`));
-      }, method === 'host.mcp.install.commit' ? 330_000 : method === 'codex.catalog' ? 20_000 : method === 'voice.transcribe' ? 105_000 : method === 'runtime.attach' ? 8_000 : method === 'daemon.status' ? CONNECT_TIMEOUT_MS : RPC_TIMEOUT_MS);
+      }, rpcTimeoutMs(method, params));
 
       this.pendingRpcs.set(id, {
         resolve: (result) => {

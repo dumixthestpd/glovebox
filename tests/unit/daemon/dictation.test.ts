@@ -54,9 +54,23 @@ it('stops capture before authentication and preserves password focus on return',
   input.remove();
 });
 
-it('accepts the exact maximum client voice block and rejects another sample', async () => {
-  const { partSeconds } = await import('../../../src/remote/voiceParts');
-  const max = 16000 * 2 * partSeconds;
+it('keeps the legacy two-minute inline request bounded', () => {
+  const max = 16000 * 2 * 120;
   expect(decodeAudio(Buffer.alloc(max).toString('base64')).length).toBe(max);
   expect(() => decodeAudio(Buffer.alloc(max + 2).toString('base64'))).toThrow('too long');
+});
+
+it.each([
+  ['Existing draft kept.', 'Synthetic transcript complete.', 'Existing draft kept. Synthetic transcript complete.'],
+  ['In the', 'next section', 'In the next section'],
+  ['Already spaced ', 'words', 'Already spaced words'],
+  ['New line\n', 'words', 'New line\nwords'],
+  ['解释一下', '这个问题', '解释一下这个问题'],
+  ['A sentence', ', then', 'A sentence, then'],
+])('separates dictated English at the end of %j without changing existing layout', (draft, text, expected) => {
+  const input = document.createElement('textarea');
+  input.value = draft;
+  input.setSelectionRange(draft.length, draft.length);
+  insertTranscript(input, text);
+  expect(input.value).toBe(expected);
 });
