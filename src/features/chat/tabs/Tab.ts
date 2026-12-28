@@ -775,7 +775,7 @@ export function createTab(options: TabCreateOptions): TabData {
       attr: { type: 'button', 'aria-label': 'Stop the current turn and revoke its full access' },
     });
     stopTurn.hidden = true;
-    dom.eventCleanups.push(compactComposer(row,dom.contextRowEl,tab));
+    dom.eventCleanups.push(compactComposer(row,dom.contextRowEl));
     const stop = () => tab.controllers.inputController?.cancelStreaming();
     stopTurn.addEventListener('click', stop);
     dom.eventCleanups.push(() => stopTurn?.removeEventListener('click', stop));

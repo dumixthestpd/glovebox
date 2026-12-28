@@ -27,7 +27,6 @@ export interface HostWorkspace {
 export interface DeviceBridge {
   fileManagement?: boolean;
   folderCreation?: boolean;
-  askBeforeAdding?: () => boolean;
   backgroundDeadline?: () => number | undefined;
   takeFullAccess?: (threadId: string) => boolean;
   contextPaths?: string[];

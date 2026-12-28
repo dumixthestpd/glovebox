@@ -33,11 +33,11 @@ The commands **Open chat in a tab**, **Open chat beside the editor** and **Open 
 
 Glovebox retries a lost Mac connection three times after 0.8, 1.6 and 3.2 seconds. Connection attempts share the same retry budget. After a lasting outage, check history and reviews before trying again. Reconnecting resumes the existing turn without resending the original request. A rejected pairing requires fixing the pairing first.
 
-## Choosing what to include
+## Questions during a conversation
 
-Select **More → Ask before adding** in the current chat to have Codex check the scope before drafting. For example, when space is tight on a reference sheet, it can ask whether to keep a diagram, replace it with a one-line rule or leave it out. Choose an option or give a custom answer. This preference guides the agent from the next turn. It grants no additional access. Use **Vault · Write** for a separate review before changes are saved.
+Codex can ask a question in any chat when it needs your input. Choose an option or type a custom answer and submit it to continue the same turn. You can also skip the question. No setting is required. Vault reviews and Mac permissions remain separate.
 
-Glovebox uses Codex's native question control. If the paired device reconnects to the same active turn, the Mac reopens an unanswered question for the remainder of its five-minute window. Skipping a question, cancelling the turn or reaching the deadline leaves the choice unanswered. For a task where the selection is already clear, leave the option off.
+If the device reconnects to the same active turn, the gateway reopens the question for the remainder of its five-minute window. Skipping, cancelling or reaching the deadline leaves the question unanswered.
 
 ## Device file review
 

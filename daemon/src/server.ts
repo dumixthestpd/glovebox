@@ -89,7 +89,6 @@ interface RuntimeHost {
   deferReviews?: boolean;
   publishThread?: boolean;
   vaultReadOnly?: boolean;
-  askBeforeAdding?: boolean;
   vaultGrant?: string;
   reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
@@ -683,7 +682,6 @@ export class PocketCodexServer {
         }
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
         fileManagement: params.fileManagement === true,
-        askBeforeAdding: () => host.askBeforeAdding === true,
         folderCreation: params.fileManagement === true && params.folderCreation === true,
         backgroundDeadline: () => host.grant?.backgroundDeadline,
         takeFullAccess: threadId => {
@@ -852,7 +850,6 @@ export class PocketCodexServer {
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
     host.deferReviews = !!feedback || !!missingReview || params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
-    host.askBeforeAdding = params.askBeforeAdding === true;
     host.vaultGrant = !host.vaultReadOnly && !host.deferReviews && !params.revisesReviewId &&
       typeof params.vaultGrant==='string' && /^[0-9a-f-]{36}$/.test(params.vaultGrant) ? params.vaultGrant : undefined;
     host.queryRunning = true;

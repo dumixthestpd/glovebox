@@ -3,13 +3,7 @@ import { type App, Modal } from 'obsidian';
 export type VaultMode = 'read' | 'write' | 'full';
 export type VaultPermission = () => VaultMode;
 
-type ChatControl = {mode:VaultMode;grant?:string;askBeforeAdding?:boolean};
-const controls = new WeakMap<object,ChatControl>();
-export function askBeforeAdding(owner:object) { return controls.get(owner)?.askBeforeAdding===true; }
-export function toggleContentQuestions(owner:object) {
-  const control=controls.get(owner);
-  if (control) control.askBeforeAdding=!control.askBeforeAdding;
-}
+const controls = new WeakMap<object,{mode:VaultMode;grant?:string}>();
 // Intentionally memory-only. Re-enabling Full, changing chats or reloading cannot revive old grants.
 export function vaultGrant(owner:object) { return controls.get(owner)?.grant; }
 export function vaultMode(owner:object) { return controls.get(owner)?.mode ?? 'write'; }
@@ -26,7 +20,7 @@ const options = [
 ] as const;
 
 export function mountVaultAccess(app:App,row:HTMLElement,owner:object,running:()=>boolean) {
-  const control:ChatControl = {mode:'write'};
+  const control:{mode:VaultMode;grant?:string} = {mode:'write'};
   controls.set(owner,control);
   const button = row.createEl('button',{cls:'glovebox-vault-access',text:'Vault · Write',attr:{type:'button','aria-label':'Vault access for this chat'}});
   let modal:Modal|undefined;
@@ -59,7 +53,7 @@ export function mountVaultAccess(app:App,row:HTMLElement,owner:object,running:()
     dialog.open();
   };
   return {
-    reset:()=>{control.askBeforeAdding=false;set('write');},
+    reset:()=>set('write'),
     dispose:()=>{set('write');controls.delete(owner);button.remove();},
   };
 }

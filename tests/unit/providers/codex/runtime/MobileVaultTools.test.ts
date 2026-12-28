@@ -1,5 +1,5 @@
 import { CodexDynamicToolRegistry } from '@/providers/codex/runtime/CodexDynamicToolRegistry';
-import { contentQuestions, folderInstructions, mobileInstructions, registerMobileTools } from '@/providers/codex/runtime/MobileVaultTools';
+import { folderInstructions, mobileInstructions, registerMobileTools } from '@/providers/codex/runtime/MobileVaultTools';
 
 it('supports destination paths with the filename-only tool of an older thread', async () => {
   const registry = new CodexDynamicToolRegistry();
@@ -51,10 +51,9 @@ it('guides native clarification and independent Vault edits', () => {
   expect(mobileInstructions).toContain('unrelated sections');
 });
 
-it('gives resumed mobile chats a scope decision without turning the answer into a write grant',()=>{
-  expect(contentQuestions(false)).toMatch(/reference sheet/);
-  expect(contentQuestions(true)).toMatch(/request_user_input/);
-  expect(contentQuestions(true)).toMatch(/before drafting/i);
-  expect(contentQuestions(true)).toMatch(/unanswered/i);
-  expect(contentQuestions(true)).toMatch(/permission/i);
+it('keeps clarification optional and separate from authorization across tasks',()=>{
+  expect(mobileInstructions).toMatch(/request_user_input/);
+  expect(mobileInstructions).toMatch(/custom answer/i);
+  expect(mobileInstructions).toMatch(/permission/i);
+  expect(mobileInstructions).not.toMatch(/before drafting|reference sheet|ask before adding/i);
 });

@@ -506,6 +506,41 @@ describe('CodexChatRuntime', () => {
       }));
     });
 
+    it('returns selected and custom answers by native question ID without invoking approval or Vault tools', async () => {
+      const vault = jest.fn();
+      const approval = jest.fn();
+      const ask = jest.fn().mockResolvedValue({ scope: 'Overview', focus: 'Compare the failure modes' });
+      runtime.setMobileVaultHandler(vault, { workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn() });
+      runtime.setApprovalCallback(approval);
+      runtime.setAskUserQuestionCallback(ask);
+      const questions = [
+        { id: 'scope', header: 'Scope', question: 'How much detail?', isOther: true,
+          options: [{ label: 'Overview', description: 'Summarize the main points' }, { label: 'Detailed', description: 'Explain each step' }] },
+        { id: 'focus', header: 'Focus', question: 'What should I emphasize?', isOther: true, options: [] },
+      ];
+      let reply: unknown;
+      mockTransportRequest.mockImplementation(buildRequestHandler({
+        'thread/start': () => threadStartResponse('thread-1'),
+        'turn/start': async () => {
+          reply = await emitServerRequest('item/tool/requestUserInput', 'q1', {
+            threadId: 'thread-1', turnId: 'turn-1', questions,
+          });
+          setTimeout(() => emitNotification('turn/completed', {
+            threadId: 'thread-1', turn: { id: 'turn-1', items: [], status: 'completed', error: null },
+          }), 0);
+          return turnStartResponse('turn-1');
+        },
+      }));
+      await collectChunks(runtime.query(createTurn('Compare the approaches')));
+      expect(ask).toHaveBeenCalledWith({ questions }, expect.anything());
+      expect(reply).toEqual({ answers: {
+        scope: { answers: ['Overview'] },
+        focus: { answers: ['Compare the failure modes'] },
+      } });
+      expect(approval).not.toHaveBeenCalled();
+      expect(vault).not.toHaveBeenCalled();
+    });
+
     it('spawns the app-server process', async () => {
       await runtime.ensureReady();
 
@@ -2277,21 +2312,21 @@ describe('CodexChatRuntime', () => {
     }
   });
 
-  it('updates the native content question preference on the next turn of the same chat', async () => {
-    let enabled = false;
+  it('allows optional native questions in ordinary chat without a content or approval policy', async () => {
     runtime.setMobileVaultHandler(async () => null, {
-      workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn(), askBeforeAdding: () => enabled,
+      workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn(),
     });
-    await collectChunks(runtime.query(createTurn('Help with my reference sheet')));
-    enabled = true;
-    await collectChunks(runtime.query(createTurn('Which phase diagrams should fit?')));
+    await collectChunks(runtime.query(createTurn('Compare two approaches')));
+    await collectChunks(runtime.query(createTurn('Explain the tradeoffs')));
     const turns = mockTransportRequest.mock.calls.filter(([method]) => method === 'turn/start');
     expect(turns).toHaveLength(2);
     expect(turns[1][1].threadId).toBe(turns[0][1].threadId);
-    const prompts = turns.map(([,params]) => params.collaborationMode.settings.developer_instructions);
-    expect(prompts[0]).not.toContain('Ask before adding is on');
-    expect(prompts[1]).toContain('Ask before adding is on');
-    expect(prompts[1]).toContain('request_user_input');
+    for (const [,params] of turns) {
+      expect(params.collaborationMode.mode).toBe('default');
+      const instructions = params.collaborationMode.settings.developer_instructions;
+      expect(instructions).toContain('request_user_input');
+      expect(instructions).not.toMatch(/reference sheet|before drafting|ask before adding/i);
+    }
     expect(turns[1][1].sandboxPolicy).toEqual(turns[0][1].sandboxPolicy);
   });
 

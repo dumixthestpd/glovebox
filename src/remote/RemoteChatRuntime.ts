@@ -57,7 +57,7 @@ import {
   turnRequestToWire,
 } from './protocol';
 import type { RemoteClient } from './RemoteClient';
-import { askBeforeAdding, vaultGrant, vaultMode, type VaultPermission } from './VaultAccess';
+import { vaultGrant, vaultMode, type VaultPermission } from './VaultAccess';
 
 interface QueryQueueItem {
   ev: QueryEvent;
@@ -335,7 +335,6 @@ export class RemoteChatRuntime implements ChatRuntime {
     const params: RuntimeQueryParams = {
       ...(this.turnId ? {turnId:this.turnId} : {}),
       ...(turn.request.revisesReviewId ? {revisesReviewId:turn.request.revisesReviewId} : {}),
-      ...(askBeforeAdding(this) ? {askBeforeAdding:true} : {}),
       ...(vaultGrant(this) ? {vaultGrant:vaultGrant(this)} : {}),
       ...(vaultMode(this) === 'read' ? {vaultReadOnly:true} : {}),
       ...(vaultMode(this) === 'write' && this.app?.loadLocalStorage?.(deferReviewKey) === true ? {deferReviews: true} : {}),

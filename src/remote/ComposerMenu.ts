@@ -1,7 +1,5 @@
 import { Menu, setIcon } from 'obsidian';
 
-import { askBeforeAdding, toggleContentQuestions } from './VaultAccess';
-
 type Bounds = Pick<DOMRect,'top'|'bottom'|'left'|'right'>;
 
 export function menuPlacement(button:Omit<Bounds,'left'>, width:number, height:number, pane:Bounds) {
@@ -53,7 +51,7 @@ function anchorMenu(menu:Menu, button:HTMLElement, label:HTMLElement) {
   });
 }
 
-export function compactComposer(row:HTMLElement,tray:HTMLElement,owner?:object) {
+export function compactComposer(row:HTMLElement,tray:HTMLElement) {
   if (!tray.parentElement || !row.classList.contains('glovebox-voice-row')) return ()=>{};
   const head=tray.parentElement.createDiv({cls:'glovebox-composer-head'});
   tray.before(head);
@@ -78,8 +76,6 @@ export function compactComposer(row:HTMLElement,tray:HTMLElement,owner?:object) 
     };
     entry('.glovebox-reviews','list-checks','Vault reviews');
     entry('.glovebox-last-clip','audio-lines','Latest recording');
-    if (owner) menu.addItem(item=>item.setTitle('Ask before adding').setIcon('message-circle-question')
-      .setChecked(askBeforeAdding(owner)).onClick(()=>toggleContentQuestions(owner)));
     menu.addSeparator();
     entry('.pocket-codex-host-choice','folder-open');
     entry('.glovebox-vault-access','shield');
