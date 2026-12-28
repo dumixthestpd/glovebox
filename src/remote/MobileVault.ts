@@ -10,6 +10,7 @@ import { DeviceRead, parseRead } from './DeviceRead';
 import { differenceSummary, pdfPreview } from './filePreview';
 import type { PendingItem } from './pendingTypes';
 import { reviewPassage } from './ReviewQueue';
+import { svgPreview } from './SvgPreview';
 import { editorText, showTextChanges, textEdits, TextReviewPane } from './TextFileReview';
 import { decodeText, isText, patchText } from './textPatch';
 import type { VaultPermission } from './VaultAccess';
@@ -231,8 +232,8 @@ export class MobileVault {
         finish(feedback ? 'revise' : deferred ? 'defer' : 'rejected');
       };
       modal.onOpen = () => {
-        const accept = fileChanges ? 'Save changes' : resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
-        modal.setTitle(fileChanges ? 'Compare text versions' : resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
+        const accept = fileChanges ? (extension(target)==='svg'?'Save proposed SVG':'Save changes') : resolving ? 'Use version 2' : operation === 'mkdir' ? 'Create folder' : operation === 'trash' ? 'Move to trash' : operation === 'move' ? 'Move file' : 'Accept';
+        modal.setTitle(fileChanges ? (extension(target)==='svg'?'Compare drawings':'Compare text versions') : resolving || retarget ? 'Resolve conflict' : operation ? accept : 'Review edit');
         const { input, feedback: comment, actions } = render(modal.contentEl);
         actions.createEl('button', { text: this.reviewingPending ? 'Keep for later' : 'Reject' }).onclick = () => { rejected = true; modal.close(); };
         const request = actions.createEl('button', { text: 'Request changes' });
@@ -354,7 +355,7 @@ export class MobileVault {
         render: content=>{
           content.addClass('pocket-codex-file-review');
           content.createEl('strong',{text:target});
-          comparison=showTextChanges(content,source,draft,this.changedTextFile);
+          comparison=showTextChanges(content,source,draft,this.changedTextFile,extension(target)==='svg');
           const controls=renderReviewActions(content);
           controls.feedback.hidden=true;
           return controls;
@@ -454,6 +455,15 @@ export class MobileVault {
               const src = URL.createObjectURL(new Blob([Uint8Array.from(data)], { type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext) }));
               previews.push(() => URL.revokeObjectURL(src));
               content.createEl('img', { cls: 'pocket-codex-attachment-preview', attr: { src, alt: label, width: '100%' } });
+            } else if (ext === 'svg') {
+              const source=new TextDecoder().decode(data);
+              const figure=svgPreview(content,label+' drawing',source);
+              previews.push(()=>figure.destroy());
+              const details=content.createEl('details');
+              details.createEl('summary',{text:'Source'});
+              details.ontoggle=()=>{
+                if (details.open && !details.querySelector('pre')) details.createEl('pre',{text:source});
+              };
             } else if (ext === 'pdf') {
               previews.push(pdfPreview(content, data));
             } else if (isText(target)) {

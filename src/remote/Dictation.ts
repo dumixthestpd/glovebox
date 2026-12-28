@@ -3,7 +3,7 @@ import { type App, Notice, setIcon } from 'obsidian';
 import { getRemoteClient } from './registration';
 import { insertTranscript, transcriptPosition } from './transcript';
 import { type Clip, clipStore, showClips } from './VoiceClips';
-import { decodeRecording, recordingLabel, sendRecording } from './voiceRecording';
+import { recordingLabel, streamRecording, submitClip } from './voiceRecording';
 
 let active: (() => void) | undefined;
 
@@ -47,7 +47,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
     new Notice('Stopped. Check More → Latest recording.');
   };
   let fallback:Clip|undefined;
-  const run = async (clip: Clip, id: number) => {
+  const run = async (clip: Clip, id: number, upload?:ReturnType<typeof streamRecording>) => {
     if (id !== generation) return;
     button.disabled = true;
     button.setText('Preparing…');
@@ -60,9 +60,7 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
         insertTranscript(input,clip.parts.join(' '),position);
         return;
       }
-      const samples = await decodeRecording(new Blob([clip.bytes],{type:clip.type}));
-      check();
-      const text = await sendRecording(samples, getRemoteClient(), check, label => button.setText(label));
+      const text = await submitClip(clip,getRemoteClient(),check,label=>button.setText(label),upload);
       check();
       clip.parts = [text];
       clip.completed = Date.now();
@@ -75,13 +73,13 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       if (id === generation) idle();
     }
   };
-  const save = async (blob:Blob,id:number,created:number,key:string) => {
+  const save = async (blob:Blob,id:number,created:number,key:string,upload?:ReturnType<typeof streamRecording>) => {
     if (!blob.size) { if (id === generation) { idle(); new Notice('Microphone returned no audio.'); } return; }
     const clip:Clip = {id:key,created,bytes:await blob.arrayBuffer(),type:blob.type,parts:[]};
     try {
       await store.put(clip);
       fallback = undefined;
-      if (id === generation) await run(clip,id);
+      if (id === generation) await run(clip,id,upload);
     } catch {
       fallback = clip;
       if (id === generation) idle();
@@ -134,9 +132,14 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
       if (id !== generation) { media.getTracks().forEach(track => track.stop()); return; }
       stream = media;
       const chunks: Blob[] = [];
-      const recording = recorder = new MediaRecorder(stream);
+      try { recorder = new MediaRecorder(stream,{audioBitsPerSecond:40000}); }
+      catch { recorder = new MediaRecorder(stream); }
+      const recording = recorder;
       const created = Date.now();
       const key = crypto.randomUUID();
+      const upload = streamRecording(key,getRemoteClient(),()=>{
+        if (id !== generation || !input.isConnected) throw new Error('Draft changed.');
+      });
       let writes = Promise.resolve();
       let failed = false;
       recording.ondataavailable = event => {
@@ -144,7 +147,10 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
         chunks.push(event.data);
         const index=chunks.length-1;
         writes = writes.then(async()=>{
-          if (!failed) await store.append({id:key,created,type:recording.mimeType},index,await event.data.arrayBuffer());
+          if (failed) return;
+          const data = await event.data.arrayBuffer();
+          await store.append({id:key,created,type:recording.mimeType},index,data);
+          if (id===generation) void upload.append(new Uint8Array(data));
         }).catch(()=>{
           failed=true;
           new Notice('Recording checkpoint failed. Keep this chat open.');
@@ -158,9 +164,9 @@ export function mountDictation(container: HTMLElement, input: HTMLTextAreaElemen
         }
         void writes.then(async()=>{
           const blob=new Blob(chunks,{type:recording.mimeType});
-          if (failed || !blob.size) return save(blob,id,created,key);
+          if (failed || !blob.size) return save(blob,id,created,key,upload);
           if (id===generation) await run({id:key,created,bytes:await blob.arrayBuffer(),
-            type:blob.type,parts:[],chunkCount:chunks.length},id);
+            type:blob.type,parts:[],chunkCount:chunks.length},id,upload);
         }).catch(()=>{
           if (id!==generation) return;
           idle();

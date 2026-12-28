@@ -22,6 +22,7 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { version as DAEMON_VERSION } from '../../manifest.json';
 import { attachCodexProcess } from '../vendor/remodex/src/codex-transport';
 import { createRelayWatchdog } from '../vendor/remodex/src/relay-watchdog';
+import { askDevice, disconnectedQuestion } from './deviceQuestion';
 import { transcribe } from './dictation';
 import { VoiceUploads } from './voiceUpload';
 import { accessSocket, startProof } from './access';
@@ -88,6 +89,7 @@ interface RuntimeHost {
   deferReviews?: boolean;
   publishThread?: boolean;
   vaultReadOnly?: boolean;
+  askBeforeAdding?: boolean;
   vaultGrant?: string;
   reconnectWaiters?: Set<() => void>;
   stagedFiles: Set<() => Promise<void>>;
@@ -100,6 +102,7 @@ interface RuntimeHost {
 }
 
 interface PendingCallback {
+  question?: boolean;
   socket: WebSocket;
   resolve: (result: unknown) => void;
   timer: NodeJS.Timeout;
@@ -278,7 +281,7 @@ export class PocketCodexServer {
         if (pending.socket !== socket) continue;
         clearTimeout(pending.timer);
         this.pendingCallbacks.delete(id);
-        pending.resolve(null);
+        pending.resolve(pending.question ? disconnectedQuestion : null);
       }
       for (const host of this.hosts.values()) {
         if (host.ownerSocket === socket) {
@@ -507,10 +510,12 @@ export class PocketCodexServer {
         if (!clientId) throw new Error('Paired device required.');
         return this.installer(socket).commitInstall(options.token, clientId);
       }
+      case 'voice.media':
       case 'voice.upload':
       case 'voice.transcribe': {
         const client = socketMeta.get(socket)?.clientId;
         if (!client) throw new Error('Paired device required.');
+        if (method === 'voice.media') return this.voiceUploads.media(client,params);
         if (method === 'voice.upload') return this.voiceUploads.upload(client, params);
         if (params && typeof params === 'object' && 'data' in params) return transcribe(params.data);
         return this.voiceUploads.finish(client, params);
@@ -678,6 +683,7 @@ export class PocketCodexServer {
         }
       }, { workspace, codexHome, contextPaths: selection.contextPaths, attach: attachCodexProcess,
         fileManagement: params.fileManagement === true,
+        askBeforeAdding: () => host.askBeforeAdding === true,
         folderCreation: params.fileManagement === true && params.folderCreation === true,
         backgroundDeadline: () => host.grant?.backgroundDeadline,
         takeFullAccess: threadId => {
@@ -846,6 +852,7 @@ export class PocketCodexServer {
     host.publishThread = host.deviceEditing && !params.conversation?.sessionId;
     host.deferReviews = !!feedback || !!missingReview || params.deferReviews === true;
     host.vaultReadOnly = params.vaultReadOnly === true;
+    host.askBeforeAdding = params.askBeforeAdding === true;
     host.vaultGrant = !host.vaultReadOnly && !host.deferReviews && !params.revisesReviewId &&
       typeof params.vaultGrant==='string' && /^[0-9a-f-]{36}$/.test(params.vaultGrant) ? params.vaultGrant : undefined;
     host.queryRunning = true;
@@ -952,7 +959,14 @@ export class PocketCodexServer {
     });
 
     runtime.setAskUserQuestionCallback(async (input, signal) => {
-      const result = await this.bridgeCallback(host, 'askUser', { input: jsonSafe(input) }, signal);
+      const turn = host.turnId;
+      const result = await askDevice({
+        active: () => !signal?.aborted && host.queryRunning && host.turnId===turn &&
+          this.hosts.get(host.runtimeId)===host,
+        online: () => !!host.ownerSocket && host.ownerSocket.readyState===host.ownerSocket.OPEN,
+        wait: ms => this.waitForDevice(host,ms,signal),
+        send: ms => this.bridgeCallback(host,'askUser',{input:jsonSafe(input)},signal,ms),
+      },CALLBACK_TIMEOUT_MS);
       return (result ?? null) as Record<string, string | string[]> | null;
     });
 
@@ -973,17 +987,23 @@ export class PocketCodexServer {
     });
   }
 
-  private waitForDevice(host: RuntimeHost): Promise<void> {
+  private waitForDevice(host: RuntimeHost, timeout=CALLBACK_TIMEOUT_MS, signal?:AbortSignal): Promise<void> {
     const waiters = host.reconnectWaiters ??= new Set();
     return new Promise(resolve => {
-      const wake = () => { clearTimeout(timer); waiters.delete(wake); resolve(); };
-      const timer = setTimeout(wake, CALLBACK_TIMEOUT_MS);
+      const wake = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort',wake);
+        waiters.delete(wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, timeout);
+      signal?.addEventListener('abort',wake,{once:true});
       timer.unref();
       waiters.add(wake);
     });
   }
 
-  private bridgeCallback(host: RuntimeHost, kind: 'approval' | 'askUser' | 'exitPlanMode' | 'mobileVault', payload: unknown, signal?: AbortSignal): Promise<unknown> {
+  private bridgeCallback(host: RuntimeHost, kind: 'approval' | 'askUser' | 'exitPlanMode' | 'mobileVault', payload: unknown, signal?: AbortSignal, timeout=CALLBACK_TIMEOUT_MS): Promise<unknown> {
     const socket = host.ownerSocket;
     if (!socket || socket.readyState !== socket.OPEN) {
       return Promise.resolve(null);
@@ -1001,8 +1021,8 @@ export class PocketCodexServer {
         finish(null);
         if (kind === 'askUser') this.sendEvent(host, 'questionClosed', cbId);
       };
-      const timer = setTimeout(dismiss, CALLBACK_TIMEOUT_MS);
-      this.pendingCallbacks.set(cbId, { socket, resolve: finish, timer });
+      const timer = setTimeout(dismiss, timeout);
+      this.pendingCallbacks.set(cbId, { socket, resolve: finish, timer, question: kind==='askUser' });
       signal?.addEventListener('abort', dismiss, { once: true });
       if (kind === 'askUser') payload = { ...payload as object, questionId: cbId };
       this.send(socket, { t: 'cb', cbId, runtimeId: host.runtimeId, kind, payload });

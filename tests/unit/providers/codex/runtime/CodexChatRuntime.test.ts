@@ -2277,6 +2277,24 @@ describe('CodexChatRuntime', () => {
     }
   });
 
+  it('updates the native content question preference on the next turn of the same chat', async () => {
+    let enabled = false;
+    runtime.setMobileVaultHandler(async () => null, {
+      workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn(), askBeforeAdding: () => enabled,
+    });
+    await collectChunks(runtime.query(createTurn('Help with my reference sheet')));
+    enabled = true;
+    await collectChunks(runtime.query(createTurn('Which phase diagrams should fit?')));
+    const turns = mockTransportRequest.mock.calls.filter(([method]) => method === 'turn/start');
+    expect(turns).toHaveLength(2);
+    expect(turns[1][1].threadId).toBe(turns[0][1].threadId);
+    const prompts = turns.map(([,params]) => params.collaborationMode.settings.developer_instructions);
+    expect(prompts[0]).not.toContain('Ask before adding is on');
+    expect(prompts[1]).toContain('Ask before adding is on');
+    expect(prompts[1]).toContain('request_user_input');
+    expect(turns[1][1].sandboxPolicy).toEqual(turns[0][1].sandboxPolicy);
+  });
+
   it('scopes confirmed native MCP registration to a full-access project turn', async () => {
     runtime.setMobileVaultHandler(async () => null, {
       workspace: '/scratch/device', codexHome: '/runtime/device', attach: jest.fn(), takeFullAccess: () => true,

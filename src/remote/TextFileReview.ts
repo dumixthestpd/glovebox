@@ -5,6 +5,7 @@ import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import type { App, MarkdownView } from 'obsidian';
 
 import { registerReview } from '../features/chat/LiveReviews';
+import { svgPreview } from './SvgPreview';
 
 export const editorText=(s:string)=>s.replace(/\r\n/g,'\n');
 
@@ -69,15 +70,16 @@ export class TextReviewPane {
   }
 }
 
-export function showTextChanges(root:HTMLElement,current:string,draft:string,changed:boolean) {
+export function showTextChanges(root:HTMLElement,current:string,draft:string,changed:boolean,svg=false) {
   const nav=root.createDiv({cls:'pocket-codex-merge-nav'});
   const label=nav.createEl('small');
   const previous=nav.createEl('button',{text:'Previous'});
   const next=nav.createEl('button',{text:'Next'});
   const original=editorText(current);
   const proposed=editorText(draft);
+  const editor=root.createDiv({cls:'pocket-codex-merge-editor'});
   const view=new EditorView({
-    parent:root.createDiv({cls:'pocket-codex-merge-editor'}),
+    parent:editor,
     state:EditorState.create({doc:proposed,extensions:[
       lineNumbers(), EditorView.lineWrapping, history(), keymap.of([...historyKeymap,...defaultKeymap]),
       EditorView.contentAttributes.of({'aria-label':'Proposed changes'}),
@@ -99,8 +101,31 @@ export function showTextChanges(root:HTMLElement,current:string,draft:string,cha
   const first=getChunks(view.state)?.chunks[0];
   if (first) view.dispatch({selection:{anchor:first.fromB},effects:EditorView.scrollIntoView(first.fromB,{y:'center'})});
   else previous.disabled=next.disabled=true;
+  let preview:ReturnType<typeof svgPreview>|undefined;
+  if (svg) {
+    const tabs=root.createDiv({cls:'pocket-codex-svg-tabs'});
+    nav.before(tabs);
+    const drawing=root.createDiv();
+    editor.before(drawing);
+    const status=drawing.createEl('small');
+    preview=svgPreview(drawing,'Proposed drawing',draft);
+    const image=drawing.querySelector('img')!;
+    const buttons=['Current','Proposed','Source changes'].map(text=>tabs.createEl('button',{text}));
+    const select=(index:number)=>{
+      buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+      editor.hidden=nav.hidden=index!==2;
+      drawing.hidden=index===2;
+      if (index===2) { view.requestMeasure(); return; }
+      image.alt=index?'Proposed drawing':'Current drawing';
+      status.textContent=changed?'Conflict · The device file has changed. Check both versions before saving.':
+        index?'Proposed drawing':'Current drawing on this device';
+      preview?.update(index ? view.state.doc.toString() : current);
+    };
+    buttons.forEach((button,i)=>{ button.onclick=()=>select(i); });
+    select(1);
+  }
   return {
-    destroy:()=>view.destroy(),
+    destroy:()=>{preview?.destroy();view.destroy();},
     value:()=>{
       const value=view.state.doc.toString();
       if (value===original) return current;

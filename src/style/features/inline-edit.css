@@ -671,3 +671,30 @@ body.pocket-codex-mobile .pocket-codex-review-heading button {
   background: var(--background-secondary, #333);
 }
 .pocket-codex-merge-pane, .pocket-codex-merge-editor { min-width: 0; box-sizing: border-box; }
+
+.pocket-codex-svg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  padding-block: var(--size-4-2);
+}
+.pocket-codex-svg-tabs button[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.pocket-codex-file-review :is(.pocket-codex-merge-nav,.pocket-codex-merge-editor)[hidden],
+.pocket-codex-svg-figure [hidden] { display: none; }
+.pocket-codex-svg-figure {
+  margin: var(--size-4-2) 0;
+  max-width: 100%;
+  overflow: auto;
+}
+.pocket-codex-svg-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 48vh;
+  object-fit: contain;
+  background: white;
+  border-radius: var(--radius-s);
+}

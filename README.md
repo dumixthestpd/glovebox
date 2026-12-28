@@ -33,7 +33,15 @@ The commands **Open chat in a tab**, **Open chat beside the editor** and **Open 
 
 Glovebox retries a lost Mac connection three times after 0.8, 1.6 and 3.2 seconds. Connection attempts share the same retry budget. After a lasting outage, check history and reviews before trying again. Reconnecting resumes the existing turn without resending the original request. A rejected pairing requires fixing the pairing first.
 
+## Choosing what to include
+
+Select **More → Ask before adding** in the current chat to have Codex check the scope before drafting. For example, when space is tight on a reference sheet, it can ask whether to keep a diagram, replace it with a one-line rule or leave it out. Choose an option or give a custom answer. This preference guides the agent from the next turn. It grants no additional access. Use **Vault · Write** for a separate review before changes are saved.
+
+Glovebox uses Codex's native question control. If the paired device reconnects to the same active turn, the Mac reopens an unanswered question for the remainder of its five-minute window. Skipping a question, cancelling the turn or reaching the deadline leaves the choice unanswered. For a task where the selection is already clear, leave the option off.
+
 ## Device file review
+
+An SVG review opens on the proposed drawing. For an existing file, switch between **Current**, **Proposed** and **Source changes**. Edits in Source changes update the proposed preview when you return to it. The save button always saves the proposal. New SVG files have an expandable **Source** section. Glovebox renders each drawing as an isolated image and keeps its markup out of the app's document.
 
 **Accept** saves one edit on the device and verifies the result. Accept, confirmed Discard and submitted feedback advance to the next pending item in the original list, wrapping once. **Keep for later** exits. New arrivals wait for your next pass. Drag the comparison handle to resize it or double-click to fit. With the handle focused, use the arrow keys to resize or Enter to fit. **Request changes** sends feedback to the same turn without saving. **Reject** closes the proposal. These decisions apply to text, file replacements and new attachments.
 
@@ -93,13 +101,17 @@ Use real subfolders of Documents, Desktop, Downloads, Developer or Projects. Hid
 
 Tap **Voice** and allow microphone access. **Stop** transcribes, **Cancel** stops processing and keeps the recording. There is no elapsed-time cutoff. Keep the chat visible. Hiding the app or starting authorization stops capture. Device memory and available storage limit long recordings. **Audio** lets you choose a file up to 16 MiB if microphone access fails.
 
-The device saves the audio locally as you speak. **Uploading** shows transfer progress. The Mac checks the entire recording before **Transcribing** begins. Each recording goes to local Qwen in one job. The model processes up to 20 minutes in one window and may divide longer audio internally. The Mac accepts up to 128 MiB of decoded mono 16 kHz PCM16 across simultaneous uploads. Available memory and the processing deadline can limit long jobs. Use encrypted private transport.
+Glovebox saves the recording on this device and sends small audio packets to the paired Mac as you speak. A slow connection leaves the remaining bytes on the device. **Stop** finishes the upload and **Transcribing** starts after the Mac verifies the complete recording. **Cancel** keeps the local clip. The Mac expires an unfinished copy after five minutes of inactivity. Keep the private connection encrypted.
+
+With FFmpeg available on the Mac, the original MP4, WebM or Ogg recording travels in packets of at most 48 KiB before transport encoding. The Mac converts it to mono 16 kHz audio for local Qwen. The decoder accepts only the verified recording. It has no network input. Without FFmpeg the device can send raw audio in small packets, which takes longer. The gateway looks for FFmpeg in /opt/homebrew/bin, /usr/local/bin and /usr/bin.
+
+Qwen handles a recording of up to 20 minutes in one language decoding pass. It may divide longer audio internally. The gateway accepts up to 128 MiB of buffered uploads across devices and up to 128 MiB of decoded audio per recording. Available memory and the processing deadline can limit long jobs.
 
 **More → Latest recording** keeps one recording per Vault on this device. Opening the composer prunes older recordings. Starting a new recording replaces the previous one when the new audio is stored. You can play, retry, reinsert or delete it. Device storage is outside synced notes.
 
 **Play** works offline. **Retry** resumes an interrupted upload or retrieves the result if the reply was lost. The Mac keeps the latest incomplete upload or completed transcript per paired client in memory for five minutes, releasing audio after successful recognition. After expiry or a Mac restart, Retry uploads the saved audio again. A partially transcribed clip from an older plugin starts over as one recording. **Insert again** restores completed text. Both actions insert into the draft without sending a message.
 
-Update both plugin and gateway for whole-recording dictation. With an older gateway, clips up to two minutes use the older transfer method. Longer clips stay on the device for Retry after the gateway update.
+Update both plugin and gateway for whole-recording dictation. Clients from dev.35 still divide recordings into separate transcription requests even on a newer Mac gateway.
 
 On Apple Silicon, reuse a local Qwen3-ASR model and a Python environment with `mlx-audio` installed. The tested combination is Qwen3-ASR 1.7B 4-bit and `mlx-audio==0.6.10`. Set `GLOVEBOX_VOICE_PYTHON` to the absolute path of that Python executable and `GLOVEBOX_QWEN_MODEL` to the absolute path of its local model folder containing config.json and the weights. Set both in the daemon's environment and restart it. Without a configured model, text chat still works. Dictation does not download weights or use a cloud fallback.
 

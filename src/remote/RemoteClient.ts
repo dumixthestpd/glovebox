@@ -51,9 +51,15 @@ const CLIENT_ID_STORAGE_KEY = 'claudian-praetor.remoteClientId';
 function rpcTimeoutMs(method: string, params: unknown) {
   switch (method) {
     case 'host.mcp.install.commit': return 330_000;
-    case 'codex.catalog':
-    case 'voice.upload': return 20_000;
-    case 'voice.transcribe': return voiceTimeoutMs((params as {total?:unknown} | null)?.total) + 15_000;
+    case 'codex.catalog': return 20_000;
+    case 'voice.media':
+    case 'voice.upload': return 30_000;
+    case 'voice.transcribe': {
+      const clip=params as {media?:boolean;total?:number}|null;
+      // Compressed size cannot determine the decoded duration. The Mac enforces
+      // the precise deadline after decoding. WebSocket health checks stay active.
+      return clip?.media ? 850_000 : voiceTimeoutMs(clip?.total) + 15_000;
+    }
     case 'runtime.attach': return 8_000;
     case 'daemon.status': return CONNECT_TIMEOUT_MS;
     default: return RPC_TIMEOUT_MS;

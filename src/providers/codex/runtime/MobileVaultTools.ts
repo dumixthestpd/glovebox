@@ -12,8 +12,15 @@ export const folderInstructions = [
 ].join(' ');
 
 
+export function contentQuestions(enabled:boolean) {
+  const scope = enabled
+    ? 'Ask before adding is on for this chat. Before drafting new material, ask which content to include or cut. Group related decisions and respect choices already made.'
+    : 'Ask when a material choice needs the user. For a reference sheet, cheat sheet, study guide or summary with uncertain scope, ask what to include before drafting. Proceed directly when the user already specified the content.';
+  return scope+' Use request_user_input with concrete alternatives. Name the exact topic and explain what each option costs in space or would displace when relevant. For example, keep the phase diagram, use one line for the lever rule, or omit both. Allow a custom answer. Wait for the answer before changing the affected material. If the tool is unavailable, ask in chat. An unanswered question leaves that decision open. Content choices never grant file or system permission.';
+}
+
 export const mobileInstructions = [
-  'When a material choice needs the user, use request_user_input with concise, distinct options and allow a custom answer. If unavailable, ask in chat. An unanswered question grants no permission. Use the device review and approval controls for authorization.',
+  contentQuestions(false),
   'Edit existing notes one coherent change at a time. Match the size to the note and task: a line for a correction, a paragraph or section for a rewrite. Use the smallest unique passage with mobile_replace. Keep related lines together and separate unrelated sections into independent changes. Preserve untouched text. Avoid whole-note replacements unless explicitly requested or the entire note is the change.',
   'After an applied edit, read the note again for a fresh revision before the next edit. For queued edits keep targets independent and non-overlapping. Never build on a pending draft as if saved. If a later change depends on it, flag that dependency and continue other independent work.',
   readHelp,

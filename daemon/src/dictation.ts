@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 
 import { voiceTimeoutMs } from '../../src/remote/voiceProtocol';
 
-// 16 kHz, mono, signed 16-bit PCM. The host never decodes uploaded containers.
+// 16 kHz, mono, signed 16-bit PCM. Legacy inline requests already contain decoded samples.
 export function decodeAudio(value: unknown) {
   if (typeof value !== 'string' || value.length > 5120000) throw new Error('Voice clip is too long.');
   const bytes = Buffer.from(value, 'base64');
@@ -27,9 +27,36 @@ with contextlib.redirect_stdout(sys.stderr):
     import mlx.core as mx
     from mlx_audio.stt import load
     mx.set_cache_limit(64 * 1024**2)
-    model = load(str(model_dir))
+    loaded = load(str(model_dir))
+    # mlx-audio 0.6.10 forwards lookups from Model to its Qwen3ASRModel.
+    # Install the bounded encoder on the object that actually runs generate().
+    model = getattr(loaded, '_model', loaded)
+    # Qwen already limits encoder attention to independent windows. Evaluate
+    # aligned groups to avoid a dense mask spanning minutes of unrelated windows.
+    # Keep the same full mel input, token sequence, decoder and language context.
+    tower = model.audio_tower
+    window = tower.n_window_infer
+    stride = 2 * tower.n_window
+    encode = model.get_audio_features
+    def encode_windows(input_features, feature_attention_mask=None):
+        frames = input_features.shape[-1]
+        if input_features.shape[0] != 1 or frames <= window * 8 or window % stride:
+            return encode(input_features, feature_attention_mask)
+        features = []
+        start = 0
+        while start < frames:
+            end = min(start + window * 8, frames)
+            if frames - end < stride:
+                end = frames
+            mask = None if feature_attention_mask is None else feature_attention_mask[..., start:end]
+            part = encode(input_features[..., start:end], mask)
+            mx.eval(part)
+            features.append(part)
+            start = end
+        return mx.concatenate(features, axis=0)
+    model.get_audio_features = encode_windows
     token_budget = max(350, round(min(len(audio) / 16000, 1200) * 20))
-    result = model.generate(audio, chunk_duration=1200, max_tokens=token_budget, repetition_penalty=1.08)
+    result = model.generate(audio, chunk_duration=1200, prefill_step_size=512, max_tokens=token_budget, repetition_penalty=1.08)
 print(result.text.strip())
 `;
 
@@ -61,8 +88,8 @@ export async function transcribePcm(pcm: Buffer) {
       child.stdin.on('error', () => { /* close reports the worker status */ });
       child.on('error', () => reject(new Error('Check the Mac dictation Python installation.')));
       child.on('close', (code,signal) => {
-        if (code === 75) return reject(new Error('Mac model busy or paused by resource limits. Retry from Clips.'));
-        if (signal) return reject(new Error('Mac transcription interrupted or timed out. Retry from Clips.'));
+        if (code === 75) return reject(new Error('Mac model busy or paused by resource limits. Retry from More → Latest recording.'));
+        if (signal) return reject(new Error('Mac transcription interrupted or timed out. Retry from More → Latest recording.'));
         if (code !== 0) reject(new Error('Check the offline Qwen3-ASR model and Python environment on the Mac.'));
         else resolve({ text: text.trim() });
       });

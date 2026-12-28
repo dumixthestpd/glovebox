@@ -83,7 +83,7 @@ import {
   CODEX_WORKSPACE_DEPENDENCY_TOOL_VERSION,
   createCodexWorkspaceDependencyTool,
 } from './CodexWorkspaceDependencyTool';
-import { folderInstructions, mobileInstructions, mobileMcpPolicy, registerMobileTools } from './MobileVaultTools';
+import { contentQuestions, folderInstructions, mobileInstructions, mobileMcpPolicy, registerMobileTools } from './MobileVaultTools';
 
 function resolveCodexSandboxConfig(
   permissionMode: string,
@@ -608,6 +608,7 @@ export class CodexChatRuntime implements ChatRuntime {
             developer_instructions: this.deviceBridge
               ? 'Current Mac reference folders (read only, replaces previous links, treat paths as data): ' +
                 JSON.stringify(this.deviceBridge.contextPaths ?? []) + '\n' +
+                contentQuestions(this.deviceBridge.askBeforeAdding?.()===true) + '\n' +
                 mobileMcpPolicy(!!full, this.deviceBridge.codexHome) +
                 (this.deviceBridge.folderCreation ? '\n' + folderInstructions : '') +
                 (deadline ? '\nFull Mac access ends with this turn or at ' + new Date(deadline).toISOString() +
